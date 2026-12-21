@@ -4,9 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
-<title>Certport — Your verified allied-health passport</title>
-<meta name="description" content="Certport prototype: a certificate wallet for allied-health students and workers. Store certifications, track hours and expiry dates, see verification status, and share a job-ready profile with HR." />
-<!-- PWA -->
+<title>Certport — Your allied-health certificate passport</title>
+<meta name="description" content="Certport: your own certificate wallet for allied-health study and work. Upload certificates one by one, track CPD hours and expiry dates, check placement readiness, and preview what HR sees. Everything stays on your device." />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#07332e" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -83,14 +82,12 @@ ul.plain{list-style:none;margin:0;padding:0}
 .tile svg{width:20px;height:20px}
 .certcard{display:block;width:100%;text-align:left;border-radius:1.5rem;padding:1.25rem;color:var(--text)}
 .grid2{display:grid;gap:.75rem}
-@media(min-width:640px){.grid2{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:repeat(3,1fr)!important}}
-.grid3{display:grid;gap:.75rem}
+@media(min-width:640px){.grid2{grid-template-columns:1fr 1fr}}
 .filterbtn{border:0;border-radius:999px;padding:.45rem .85rem;font-size:.875rem;font-weight:700;background:var(--surface);color:var(--dim);box-shadow:var(--shadow)}
 .filterbtn[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
 .filterbtn.tierf{background:var(--surface-alt);box-shadow:none}
 .filterbtn.tierf[aria-pressed=true]{background:var(--accent-deep);color:#fff}
-/* nav */
-nav.tabs{position:fixed;left:1rem;right:1rem;z-index:30;display:grid;grid-template-columns:repeat(3,1fr);gap:.25rem;
+nav.tabs{position:fixed;left:1rem;right:1rem;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);gap:.25rem;
   border-radius:999px;padding:.375rem;
   bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + .75rem);
   background:color-mix(in srgb,var(--surface) 88%,transparent);
@@ -98,14 +95,13 @@ nav.tabs{position:fixed;left:1rem;right:1rem;z-index:30;display:grid;grid-templa
   border:1px solid color-mix(in srgb,var(--border) 70%,transparent);
   box-shadow:0 16px 40px -16px rgba(7,51,46,.35)}
 nav.tabs button{display:flex;flex-direction:column;align-items:center;gap:.1rem;border:0;background:transparent;
-  border-radius:999px;padding:.5rem .5rem;font-size:.8125rem;font-weight:700;color:var(--dim)}
+  border-radius:999px;padding:.5rem .25rem;font-size:.75rem;font-weight:700;color:var(--dim)}
 nav.tabs button svg{width:19px;height:19px}
 nav.tabs button[aria-pressed=true]{background:var(--accent-deep);color:#fff;box-shadow:0 6px 16px -6px rgba(7,51,46,.6)}
 @media(min-width:640px){
-  nav.tabs{position:static;max-width:28rem;margin:1.5rem auto 0}
+  nav.tabs{position:static;max-width:34rem;margin:1.5rem auto 0}
   nav.tabs button{flex-direction:row;justify-content:center;gap:.4rem;font-size:.875rem}
 }
-/* modal sheet */
 .overlay{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;
   background:rgba(6,35,31,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .sheet{width:100%;max-width:32rem;max-height:92dvh;overflow-y:auto;background:var(--surface);color:var(--text);
@@ -119,31 +115,34 @@ nav.tabs button[aria-pressed=true]{background:var(--accent-deep);color:#fff;box-
 .field label{display:block;font-size:.875rem;font-weight:700;margin-bottom:.3rem}
 .field input,.field select,.field textarea{width:100%;border:1px solid var(--border);border-radius:.75rem;
   background:var(--surface);padding:.55rem .75rem;font-size:1rem}
+.field input[type=file]{padding:.5rem .6rem;font-size:.875rem}
 .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
-@media(max-width:420px){.formgrid{grid-template-columns:1fr 1fr}}
-.qr{display:grid;grid-template-columns:repeat(21,1fr);width:9rem;height:9rem;flex:none;background:#fff;
-  border-radius:.75rem;padding:.5rem}
-.qr span{background:#fff}.qr span.on{background:#12211f}
+.checkrow{display:flex;align-items:center;gap:.55rem;font-weight:700;cursor:pointer;padding:.35rem 0}
+.checkrow input{width:1.25rem;height:1.25rem;accent-color:#0b4f4a;flex:none}
 .install{border-radius:1.5rem;padding:1.1rem 1.25rem;display:flex;gap:.9rem;align-items:flex-start}
 .progress{height:.5rem;border-radius:999px;background:rgba(255,255,255,.2);overflow:hidden}
 .progress>div{height:100%;border-radius:999px;background:#6ee7b7}
 .progress.light{background:var(--surface-alt)}
 .progress.light>div{background:var(--accent)}
+.avatar{width:3rem;height:3rem;flex:none;border-radius:999px;object-fit:cover;box-shadow:0 0 0 2px var(--gold-bg)}
 @media (prefers-reduced-motion:reduce){.view,.sheet{animation:none}button{transition:none}button:active{transform:none}}
 </style>
 </head>
 <body>
-<main class="wrap" id="app" aria-live="off"></main>
+<main class="wrap" id="app"></main>
 <div id="modal-root"></div>
 <noscript><p style="padding:2rem;text-align:center">Certport needs JavaScript turned on to show your certificate wallet.</p></noscript>
 <script>
 "use strict";
-/* Certport (working name, pending trademark/domain clearance) — prototype PWA. Example data only; no real
-   issuer verification is connected. Branding is kept in one place so the
-   name can change easily. */
-var BRAND = { name: "Certport", tagline: "Your verified allied-health passport" };
-var STORE_KEY = "certport-prototype-v1";
-var LEGACY_STORE_KEYS = ["credport-prototype-v1","credio-prototype-v1","certpass-prototype-v1"]; /* pre-rebrand saves */
+/* Certport (working name, pending trademark/domain clearance).
+   Real-student version: your profile, certificates and uploaded files live
+   only on this device (profile + metadata in local storage, certificate
+   files in IndexedDB). Nothing is uploaded to a server. The demo data is
+   kept completely separate and is never saved into your real wallet. */
+var BRAND = { name: "Certport", tagline: "Your allied-health certificate passport" };
+var STORE_KEY = "certport-real-v1";
+var OLD_KEYS = ["certport-prototype-v1","credport-prototype-v1","credio-prototype-v1","certpass-prototype-v1"];
+var MAX_FILE = 15 * 1024 * 1024;
 
 var CATEGORIES = ["CPD","Compliance check","Clinical skill","Registration","Safety training","Other"];
 var REQUIREMENTS = [
@@ -182,48 +181,84 @@ var ROLES = [
    ["moca","MoCA certification","Cognitive screening competency"],
    ["dementia-cpd","Dementia care CPD","Evidence of recent learning"]]}];
 var TIER = {
- self:{label:"Self-uploaded",blurb:"Added by the holder. Not checked yet — treat it as a claim, like a LinkedIn entry."},
- document:{label:"Document-checked",blurb:"Certificate ID, name and dates were checked against the uploaded document, and the file hash was recorded so later edits are detectable."},
- issuer:{label:"Issuer-verified",blurb:"The issuing organisation confirms this credential directly — the strongest level of trust."}};
+ self:{label:"Self-uploaded",blurb:"Added by you and not checked against anything yet — treat it as a claim, like a LinkedIn entry."},
+ document:{label:"Document-checked",blurb:"You checked the certificate ID, name and dates against the document or the issuer's own link, and noted how below."},
+ issuer:{label:"Issuer-verified",blurb:"The issuing organisation confirms this credential directly — the strongest level of trust. (Demo only for now; nothing in your real wallet is auto-labelled this way.)"}};
 
-/* ---- prototype seed data (example profile & certificates) ---- */
-function fakeHash(seed){var h1=0x811c9dc5,h2=0x01000193,i,c;
-  for(i=0;i<seed.length;i++){c=seed.charCodeAt(i);h1=Math.imul(h1^c,0x01000193)>>>0;h2=Math.imul(h2+c,0x85ebca6b)>>>0;}
-  function p(n){return ("0000000"+n.toString(16)).slice(-8);}
-  return "sha256:"+p(h1)+p(h2)+"…"+p(h1^h2).slice(0,6);}
-var SEED = [
- ["MoCA Basic Certification","MoCA Cognition","Clinical skill",null,"2026-12-21","2028-12-21","issuer","MOCA-PROTOTYPE-1820","moca","Score 18/20 recorded on the issuer portal. Re-certification suggested Dec 2028."],
- ["Nutrition in Dementia Care","Dementia Training Australia","CPD",1,"2026-12-20",null,"document","DTA-PROTOTYPE-001","dementia-cpd","1-hour CPD module. Certificate ID and name checked against the uploaded document."],
- ["Dementia Essentials — online program","Dementia Training Australia","CPD",3,"2026-09-14",null,"document","DTA-PROTOTYPE-002","","Prototype example CPD entry."],
- ["Occupational therapy practice webinar series","OT Australia (prototype example)","CPD",6,"2026-08-02",null,"self","","","Self-uploaded attendance record — not yet checked."],
- ["Provide Cardiopulmonary Resuscitation (CPR)","First aid training provider (prototype)","Safety training",4,"2026-01-18","2027-01-18","document","HLTAID009-PROTOTYPE","cpr","CPR refresh is due annually for most placements — renew before January."],
- ["Provide First Aid","First aid training provider (prototype)","Safety training",8,"2026-01-18","2029-01-18","document","HLTAID011-PROTOTYPE","first-aid","Prototype example."],
- ["Working With Children Check (WA)","WA Department of Communities (prototype)","Compliance check",null,"2024-07-01","2027-06-30","document","WWCC-PROTOTYPE-4417","wwcc","Card number checked against the uploaded card image."],
- ["National Police Check","Accredited police check provider (prototype)","Compliance check",null,"2025-11-30","2026-11-30","document","NPC-PROTOTYPE-2210","police-check","Most placement providers want a check less than 12 months old — this one has lapsed."],
- ["Infection Prevention and Control","Hand Hygiene Australia style module (prototype)","Safety training",1,"2026-02-15","2027-02-15","issuer","IPC-PROTOTYPE-778","infection-control","Completion confirmed on the provider's learner record."],
- ["Manual Handling for Health Workers","University placement training (prototype)","Safety training",2,"2026-03-10","2027-03-10","self","","manual-handling","Self-uploaded completion screenshot."],
- ["Immunisation record","Australian Immunisation Register (prototype)","Compliance check",null,"2026-04-05",null,"self","","immunisation","Uploaded statement. Placement providers may ask for the full AIR history statement."],
- ["Student registration — Occupational Therapy","AHPRA (prototype example)","Registration",null,"2026-02-01","2027-11-30","issuer","AHPRA-STUDENT-PROTOTYPE","student-registration","Student registration confirmed against the public register in this prototype scenario."]];
-function seedState(){
-  return { certs: SEED.map(function(r,i){return {id:i+1,title:r[0],issuer:r[1],category:r[2],hours:r[3],
-      issuedOn:r[4],expiresOn:r[5],tier:r[6],credentialId:r[7],requirementKey:r[8],notes:r[9],
-      issuerUrl:"https://example.com/issuer-portal",fileHash:fakeHash(r[0]+"|"+r[7])};}),
-    nextId: SEED.length+1,
-    profile:{displayName:"Jordan Lee",headline:"Occupational therapy student · Curtin University (prototype profile)",
-      cpdGoalHours:10,reminderLeadDays:60,shareEnabled:true,shareExpiresOn:"2027-02-28"},
+/* ---- demo data (never saved, never mixed into the real wallet) ---- */
+var DEMO_SEED = [
+ ["MoCA Basic Certification","MoCA Cognition","Clinical skill",null,"2026-12-21","2028-12-21","issuer","moca","Demo example."],
+ ["Nutrition in Dementia Care","Dementia Training Australia","CPD",1,"2026-12-20",null,"document","dementia-cpd","Demo example CPD entry."],
+ ["Provide Cardiopulmonary Resuscitation (CPR)","Demo first aid provider","Safety training",4,"2026-01-18","2027-01-18","document","cpr","Demo example."],
+ ["Provide First Aid","Demo first aid provider","Safety training",8,"2026-01-18","2029-01-18","document","first-aid","Demo example."],
+ ["Working With Children Check (WA)","Demo issuing authority","Compliance check",null,"2024-07-01","2027-06-30","document","wwcc","Demo example."],
+ ["Infection Prevention and Control","Demo training module","Safety training",1,"2026-02-15","2027-02-15","issuer","infection-control","Demo example."],
+ ["Student registration — Occupational Therapy","AHPRA (demo example)","Registration",null,"2026-02-01","2027-11-30","issuer","student-registration","Demo example."]];
+function demoState(){
+  return { certs: DEMO_SEED.map(function(r,i){return {id:i+1,title:r[0],issuer:r[1],category:r[2],hours:r[3],
+      issuedOn:r[4],expiresOn:r[5],tier:r[6],requirementKey:r[7],notes:r[8],credentialId:"",
+      issuerUrl:"",documentNote:"",share:true,fileName:"",fileSize:0,hasFile:false};}),
+    nextId: DEMO_SEED.length+1, overrides:{},
+    profile:{setupDone:true,displayName:"Jordan Lee (demo)",headline:"Occupational therapy student",
+      organisation:"Demo University",location:"Perth, WA",avatar:"",
+      cpdGoalHours:10,reminderLeadDays:60,shareEnabled:true,shareExpiresOn:null},
+    installDismissed:true };
+}
+function blankState(){
+  return { certs:[], nextId:1, overrides:{},
+    profile:{setupDone:false,displayName:"",headline:"",organisation:"",location:"",avatar:"",
+      cpdGoalHours:10,reminderLeadDays:60,shareEnabled:true,shareExpiresOn:null},
     installDismissed:false };
 }
-var state;
-try{ var raw=localStorage.getItem(STORE_KEY); if(!raw){for(var li=0;li<LEGACY_STORE_KEYS.length&&!raw;li++)raw=localStorage.getItem(LEGACY_STORE_KEYS[li]);} state=raw?JSON.parse(raw):seedState(); }
-catch(e){ state=seedState(); }
-if(!state || !state.certs || !state.profile) state=seedState();
-function save(){ try{ localStorage.setItem(STORE_KEY,JSON.stringify(state)); }catch(e){} }
-save();
 
-var ui={view:"passport",roleId:"placement",search:"",cat:"All",tier:"All",notice:"",selectedId:null,editingId:null,formOpen:false,formError:"",formReq:""};
+/* ---- load real state; detect old prototype saves for a one-time choice ---- */
+var realState = blankState(), uiOldCerts = null;
+try{
+  var raw = localStorage.getItem(STORE_KEY);
+  if(raw){ var parsed = JSON.parse(raw); if(parsed && parsed.certs && parsed.profile) realState = parsed; }
+  else{
+    for(var li=0; li<OLD_KEYS.length; li++){
+      var oldRaw = localStorage.getItem(OLD_KEYS[li]);
+      if(oldRaw){ try{ var oldParsed = JSON.parse(oldRaw);
+        if(oldParsed && oldParsed.certs && oldParsed.certs.length) uiOldCerts = oldParsed.certs;
+      }catch(e2){} break; }
+    }
+  }
+}catch(e){ realState = blankState(); }
+if(!realState.overrides) realState.overrides = {};
+var state = realState, isDemo = false;
+function save(){ if(isDemo) return; try{ localStorage.setItem(STORE_KEY, JSON.stringify(realState)); }catch(e){} }
+
+var ui={view:"passport",roleId:"placement",search:"",cat:"All",tier:"All",notice:"",
+  selectedId:null,editingId:null,formOpen:false,formError:"",formReq:"",
+  confirm:null,pendingImport:null,pendingAvatar:null,profileError:""};
 var deferredInstall=null, isStandalone=false;
 try{ isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true; }catch(e){}
 var isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent||"");
+
+/* ---- IndexedDB: certificate files (too big for localStorage) ---- */
+function idb(){
+  return new Promise(function(resolve,reject){
+    var req = indexedDB.open("certport-files",1);
+    req.onupgradeneeded = function(){ req.result.createObjectStore("files"); };
+    req.onsuccess = function(){ resolve(req.result); };
+    req.onerror = function(){ reject(req.error); };
+  });
+}
+function idbOp(mode, fn){
+  return idb().then(function(db){
+    return new Promise(function(resolve,reject){
+      var tx = db.transaction("files", mode), store = tx.objectStore("files");
+      var req = fn(store);
+      tx.oncomplete = function(){ resolve(req ? req.result : null); };
+      tx.onerror = function(){ reject(tx.error); };
+    });
+  });
+}
+function filePut(id, file){ return idbOp("readwrite", function(s){ return s.put({blob:file,name:file.name,type:file.type,size:file.size}, String(id)); }); }
+function fileGet(id){ return idbOp("readonly", function(s){ return s.get(String(id)); }); }
+function fileDelete(id){ return idbOp("readwrite", function(s){ return s.delete(String(id)); }); }
+function fileClearAll(){ return idbOp("readwrite", function(s){ return s.clear(); }); }
 
 /* ---- helpers ---- */
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
@@ -237,25 +272,33 @@ function certStatus(c){var d=daysUntil(c.expiresOn);
   if(d===null)return "no-expiry"; if(d<0)return "expired";
   if(d<=state.profile.reminderLeadDays)return "expiring"; return "current";}
 function statusLabel(st,c){var d=c?daysUntil(c.expiresOn):null;
-  if(st==="missing")return "Missing"; if(st==="no-expiry")return "No expiry date";
+  if(st==="missing")return "Missing"; if(st==="manual")return "Marked done";
+  if(st==="no-expiry")return "No expiry date";
   if(st==="expired")return d!==null?"Expired "+Math.abs(d)+"d ago":"Expired";
   if(st==="expiring")return d!==null?"Expires in "+d+"d":"Expiring soon"; return "Current";}
 function byKey(){var m={};state.certs.forEach(function(c){if(c.requirementKey)m[c.requirementKey]=c;});return m;}
 function readiness(role){var m=byKey(),cur=0;
   var rows=role.items.map(function(it){var cert=m[it[0]]||null;
     var st=cert?certStatus(cert):"missing";
-    if(st==="current"||st==="no-expiry"||st==="expiring")cur++;
-    return {key:it[0],label:it[1],hint:it[2],cert:cert,status:st};});
+    var manual=!!state.overrides[it[0]];
+    if((st==="missing"||st==="expired")&&manual)st="manual";
+    if(st==="current"||st==="no-expiry"||st==="expiring"||st==="manual")cur++;
+    return {key:it[0],label:it[1],hint:it[2],cert:cert,status:st,manual:manual};});
   return {current:cur,total:role.items.length,rows:rows};}
 function fmtHours(h){return (h%1===0?h:h.toFixed(1))+"h";}
+function fmtSize(n){if(!n)return ""; if(n<1024)return n+" B";
+  if(n<1024*1024)return Math.round(n/1024)+" KB"; return (n/1048576).toFixed(1)+" MB";}
+function cpdTotal(){return state.certs.filter(function(c){return c.category==="CPD";})
+  .reduce(function(s,c){return s+(Number(c.hours)||0);},0);}
 
-/* ---- icons (inline stroke SVGs) ---- */
+/* ---- icons ---- */
 function ic(paths,size){return '<svg width="'+(size||18)+'" height="'+(size||18)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';}
 var I={
  shield:ic('<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="m9 12 2 2 4-4"/>'),
  wallet:ic('<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/>',19),
  list:ic('<path d="m4 6 1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>',19),
  building:ic('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 21v-4h6v4M9 7h2m2 0h2M9 11h2m2 0h2"/>',19),
+ user:ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>',19),
  bell:ic('<path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7M10 20a2 2 0 0 0 4 0"/>',19),
  search:ic('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
  plus:ic('<path d="M12 5v14M5 12h14"/>',17),
@@ -270,17 +313,19 @@ var I={
  trash:ic('<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>',16),
  upload:ic('<path d="M12 16V4m0 0 4 4m-4-4L8 8M4 20h16"/>',13),
  filecheck:ic('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="m9 15 2 2 4-4"/>',13),
- sparkle:ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>',13),
+ file:ic('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5"/>',16),
+ download:ic('<path d="M12 4v12m0 0 4-4m-4 4-4-4M4 20h16"/>',16),
+ eye:ic('<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',16),
  link:ic('<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7L12.5 18.5"/>',19),
  phone:ic('<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',22),
  share:ic('<path d="M12 15V3m0 0L8 7m4-4 4 4M5 12v8h14v-8"/>',16),
- reset:ic('<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/>',15),
  grad:ic('<path d="m2 9 10-5 10 5-10 5L2 9z"/><path d="M6 11.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-4.5M22 9v5"/>',20),
  award:ic('<circle cx="12" cy="9" r="6"/><path d="m8.5 14-2 7 5.5-3 5.5 3-2-7"/>',20),
  heart:ic('<path d="M12 20.5S3 15 3 9.3A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 9 3.3c0 5.7-9 11.2-9 11.2z"/><path d="M6 12h3l1.5-3 2 5L14 12h4"/>',20),
  steth:ic('<path d="M5 3v6a5 5 0 0 0 10 0V3M5 3H3m2 0h2m6 0h2m-2 0h2M10 14v3a5 5 0 0 0 10 0v-1"/><circle cx="20" cy="13" r="2"/>',20),
  clip:ic('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0M9 12l2 2 4-4"/>',20),
- finger:ic('<path d="M12 11a3 3 0 0 1 3 3c0 2-.5 4-1 6M9 14c0 3-.5 5-1.5 7M5.5 10A7 7 0 0 1 19 12c0 2-.2 4-.6 6M12 8a6 6 0 0 1 6 6"/>',18)
+ finger:ic('<path d="M12 11a3 3 0 0 1 3 3c0 2-.5 4-1 6M9 14c0 3-.5 5-1.5 7M5.5 10A7 7 0 0 1 19 12c0 2-.2 4-.6 6M12 8a6 6 0 0 1 6 6"/>',18),
+ lock:ic('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',16)
 };
 function catIcon(cat){
   if(cat==="CPD")return I.grad; if(cat==="Clinical skill")return I.steth;
@@ -291,7 +336,8 @@ function tierBadge(tier){var t=TIER[tier]?tier:"self";
   return '<span class="badge tier-'+t+'">'+icon+TIER[t].label+'</span>';}
 function statusPill(st,c){
   var icon=(st==="expired"||st==="missing")?I.alert:st==="expiring"?I.clock:I.check;
-  return '<span class="badge st-'+st+'">'+icon+esc(statusLabel(st,c))+'</span>';}
+  var cls=st==="manual"?"st-current":"st-"+st;
+  return '<span class="badge '+cls+'">'+icon+esc(statusLabel(st,c))+'</span>';}
 function ring(done,total){var r=52,circ=2*Math.PI*r,pct=total?done/total:0;
   return '<div style="position:relative;width:8rem;height:8rem;flex:none" role="img" aria-label="'+done+' of '+total+' required items current">'
    +'<svg viewBox="0 0 128 128" style="width:100%;height:100%;transform:rotate(-90deg)">'
@@ -300,23 +346,77 @@ function ring(done,total){var r=52,circ=2*Math.PI*r,pct=total?done/total:0;
    +'<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff">'
    +'<span class="disp" style="font-size:1.875rem;font-weight:800;line-height:1">'+done+'/'+total+'</span>'
    +'<span style="margin-top:.25rem;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;opacity:.85">current</span></div></div>';}
-function protoQr(){var size=21,seed=987654321,cells="",x,y,on,lx,ly;
-  function rand(){seed=(Math.imul(seed,1103515245)+12345)>>>0;return seed/4294967296;}
-  for(y=0;y<size;y++)for(x=0;x<size;x++){
-    var finder=(x<7&&y<7)||(x>=size-7&&y<7)||(x<7&&y>=size-7);
-    if(finder){lx=x>=size-7?x-(size-7):x;ly=y>=size-7?y-(size-7):y;
-      on=(lx===0||lx===6||ly===0||ly===6)||(lx>=2&&lx<=4&&ly>=2&&ly<=4);}
-    else on=rand()>0.52;
-    cells+='<span class="'+(on?"on":"")+'"></span>';}
-  return '<div class="qr" role="img" aria-label="Prototype QR-style code (decorative, not scannable)">'+cells+'</div>';}
+function avatarHtml(size){
+  var p=state.profile;
+  if(p.avatar) return '<img class="avatar" src="'+p.avatar+'" alt="Your profile photo" style="width:'+size+';height:'+size+'">';
+  var initials=(p.displayName||"?").split(" ").filter(Boolean).map(function(w){return w[0];}).join("").slice(0,2).toUpperCase()||"?";
+  return '<span class="disp" style="display:flex;align-items:center;justify-content:center;width:'+size+';height:'+size+';flex:none;border-radius:999px;background:var(--accent-deep);color:#f0d48a;font-weight:800;box-shadow:0 0 0 2px var(--gold-bg)">'+esc(initials)+'</span>';
+}
+function privacyNote(){
+  return '<p class="small" style="display:flex;gap:.5rem;align-items:flex-start;margin:0">'
+   +'<span style="color:var(--accent);display:flex;margin-top:.1rem;flex:none">'+I.lock+'</span>'
+   +'<span><strong>Private by design:</strong> your profile, certificates and uploaded files stay on this device only. '
+   +'Nothing is sent to a server in this version — so back up regularly with Export in your Profile.</span></p>';
+}
 
-/* ---- views ---- */
+/* ---- first-run: migration choice + profile setup ---- */
+function profileFields(p, setup){
+  function field(id,label,inner,hint){
+    return '<div class="field"><label for="'+id+'">'+label+'</label>'+inner
+      +(hint?'<p class="tiny dim" style="margin:.3rem 0 0">'+hint+'</p>':"")+'</div>';}
+  function input(id,val,extra){return '<input id="'+id+'" value="'+esc(val==null?"":val)+'" '+(extra||"")+'>';}
+  var avatarPreview = ui.pendingAvatar!==null ? ui.pendingAvatar : p.avatar;
+  return '<div style="display:flex;align-items:center;gap:1rem">'
+   +(avatarPreview
+      ? '<img class="avatar" src="'+avatarPreview+'" alt="Profile photo preview" style="width:4rem;height:4rem">'
+      : '<span class="tile" style="width:4rem;height:4rem;border-radius:999px">'+I.user+'</span>')
+   +'<div class="field" style="flex:1"><label for="p-avatar">Profile photo (optional)</label>'
+   +'<input id="p-avatar" type="file" accept="image/*"></div></div>'
+   +field("p-name","Full name *",input("p-name",p.displayName,'placeholder="Your name, as printed on your certificates" autocomplete="name"'))
+   +field("p-headline","Profession / course *",input("p-headline",p.headline,'placeholder="e.g. Occupational Therapy student"'))
+   +field("p-org","University / organisation",input("p-org",p.organisation,'placeholder="e.g. your university or employer"'))
+   +field("p-location","Location (optional)",input("p-location",p.location,'placeholder="e.g. Perth, WA"'))
+   +'<div class="formgrid">'
+   +field("p-goal","CPD goal (hours)",input("p-goal",p.cpdGoalHours,'type="number" inputmode="decimal" min="0" step="any"'))
+   +field("p-lead","Expiry warning",'<select id="p-lead">'+[30,60,90,180].map(function(d){
+      return '<option value="'+d+'"'+(d===p.reminderLeadDays?" selected":"")+'>'+d+' days before</option>';}).join("")+'</select>')
+   +'</div>';
+}
+function setupView(){
+  var h='<div class="view" style="max-width:34rem;margin:0 auto">';
+  h+='<div style="text-align:center;padding:1.5rem 0 .5rem">'
+   +'<span style="display:inline-flex;align-items:center;justify-content:center;width:3.5rem;height:3.5rem;border-radius:1.1rem;background:var(--accent-deep);color:#f0d48a">'+I.shield+'</span>'
+   +'<h1 style="margin:.9rem 0 0;font-size:1.875rem;font-weight:800">Welcome to '+esc(BRAND.name)+'</h1>'
+   +'<p class="dim" style="margin:.4rem auto 0;max-width:26rem">Build your own certificate portfolio from the beginning — upload your certificates one by one and watch your placement readiness grow.</p></div>';
+  if(uiOldCerts){
+    h+='<section class="card" aria-label="Existing entries found" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem">'
+     +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">We found '+uiOldCerts.length+' entries from the prototype</h2>'
+     +'<p class="small dim" style="margin:.5rem 0 0">Those were example certificates. Start fresh with an empty wallet (recommended), or keep them as self-uploaded entries you can edit or delete.</p>'
+     +'<div style="margin-top:1rem;display:grid;gap:.6rem">'
+     +'<button type="button" class="btn btn-accent" data-action="migrate-fresh" style="width:100%">Start fresh — empty wallet (recommended)</button>'
+     +'<button type="button" class="btn btn-ghost" data-action="migrate-keep" style="width:100%">Keep the '+uiOldCerts.length+' existing entries</button>'
+     +'</div></section>';
+  }else{
+    h+='<form id="profile-form" class="card" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem">'
+     +'<h2 style="margin:0 0 1rem;font-size:1.125rem;font-weight:800">Create your profile</h2>'
+     +'<div style="display:grid;gap:1rem">'+profileFields(state.profile,true)+'</div>'
+     +(ui.profileError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.5rem .75rem;font-weight:700">'+esc(ui.profileError)+'</p>':"")
+     +'<button type="submit" class="btn btn-accent" style="margin-top:1.25rem;width:100%;padding:.85rem 1.25rem">Create my '+esc(BRAND.name)+'</button>'
+     +'</form>';
+  }
+  h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.25rem 1.5rem">'+privacyNote()+'</div>'
+   +'<p style="text-align:center;margin:1.25rem 0 0"><button type="button" class="linkbtn" data-action="demo">Just looking? View the demo instead</button></p>'
+   +'<p class="tiny dim" style="text-align:center;margin:.75rem 0 0">'+esc(BRAND.name)+' is a working name, pending trademark and domain clearance.</p></div>';
+  return h;
+}
+
+/* ---- header / nav ---- */
 function installHint(){
-  if(isStandalone || state.installDismissed) return "";
+  if(isStandalone || state.installDismissed || isDemo) return "";
   var body = deferredInstall
     ? "Install "+BRAND.name+" on this device for a full-screen, app-like experience — no app store, no fees."
     : isIOS
-      ? "Install on iPhone: tap <strong>Share</strong> "+I.share+" in Safari, then <strong>Add to Home Screen</strong>. It opens full-screen like an app — no App Store, no Apple developer fee."
+      ? "Install on iPhone: tap <strong>Share</strong> in Safari, then <strong>Add to Home Screen</strong>. It opens full-screen like an app — no App Store needed."
       : "Install "+BRAND.name+": open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home Screen</strong>. No app store needed.";
   return '<section class="card install" aria-label="Install '+BRAND.name+'" style="margin-top:1.25rem">'
     +'<span class="tile" aria-hidden="true">'+I.phone+'</span>'
@@ -327,34 +427,39 @@ function installHint(){
     +'style="flex:none;border:0;background:var(--surface-alt);border-radius:999px;width:2.25rem;height:2.25rem;display:flex;align-items:center;justify-content:center;color:var(--dim)">'+I.x+'</button></section>';
 }
 function header(){
-  var verified=state.certs.filter(function(c){return c.tier==="issuer";}).length;
-  var initials=state.profile.displayName.split(" ").map(function(w){return w[0];}).join("");
-  return '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.75rem">'
+  var p=state.profile;
+  var sub=[p.headline,p.organisation,p.location].filter(Boolean).join(" · ");
+  var h="";
+  if(isDemo){
+    h+='<div role="status" style="display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;border-radius:1rem;background:var(--gold-bg);color:var(--gold);padding:.65rem 1rem;font-weight:700" class="small">'
+     +'<span style="flex:1;min-width:12rem">Demo mode — example data only. Nothing here is saved to your real wallet.</span>'
+     +'<button type="button" class="btn" data-action="exit-demo" style="padding:.45rem 1rem">Exit demo</button></div>';
+  }
+  h+='<div style="margin-top:'+(isDemo?"1rem":"0")+';display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.75rem">'
    +'<div><p class="disp" style="margin:0;display:flex;align-items:center;gap:.5rem;font-size:1.375rem;font-weight:800;line-height:1">'
    +'<span style="display:flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:.65rem;background:var(--accent-deep);color:#f0d48a">'+I.shield+'</span>'
    +esc(BRAND.name)+'</p><p class="small dim" style="margin:.4rem 0 0">'+esc(BRAND.tagline)+'</p></div>'
-   +'<span class="badge" style="background:var(--gold-bg);color:var(--gold);font-size:.8125rem;padding:.3rem .65rem">'+I.sparkle+' Prototype</span></div>'
-   +'<p class="tiny dim" style="margin:.5rem 0 0">Example profile &amp; certificates — no real issuer verification connected yet. '
-   +esc(BRAND.name)+' is a working name only, pending trademark and domain clearance — not a launched brand.</p>'
+   +(isDemo?'<span class="badge" style="background:var(--gold-bg);color:var(--gold);font-size:.8125rem;padding:.3rem .65rem">Demo</span>':"")
+   +'</div>'
    +installHint()
    +'<header style="margin-top:1.25rem;display:flex;align-items:center;gap:.75rem">'
-   +'<span class="disp" style="display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;flex:none;border-radius:999px;background:var(--accent-deep);color:#f0d48a;font-weight:800;box-shadow:0 0 0 2px var(--gold-bg)">'+esc(initials)+'</span>'
-   +'<div style="flex:1;min-width:0"><p class="disp" style="margin:0;font-size:1.125rem;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(state.profile.displayName)+'</p>'
-   +'<p class="small dim" style="margin:0;line-height:1.35">'+esc(state.profile.headline)+'</p></div>'
-   +'<span class="badge" style="background:var(--accent-soft);color:var(--accent);font-size:.875rem;padding:.4rem .75rem">'+I.shield+' '+verified+' issuer-verified</span></header>'
+   +avatarHtml("3rem")
+   +'<div style="flex:1;min-width:0"><p class="disp" style="margin:0;font-size:1.125rem;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.displayName)+'</p>'
+   +'<p class="small dim" style="margin:0;line-height:1.35">'+esc(sub)+'</p></div></header>'
    +'<nav class="tabs" aria-label="'+esc(BRAND.name)+' views">'
-   +[["passport","My Certport",I.wallet],["checklists","Checklists",I.list],["hr","HR view",I.building]].map(function(t){
+   +[["passport","My Certport",I.wallet],["checklists","Checklists",I.list],["hr","HR view",I.building],["profile","Profile",I.user]].map(function(t){
       return '<button type="button" data-action="view" data-view="'+t[0]+'" aria-pressed="'+(ui.view===t[0])+'">'+t[2]+t[1]+'</button>';}).join("")
    +'</nav>'
    +(ui.notice?'<p role="status" class="small" style="margin:1rem 0 0;border-radius:1rem;background:var(--accent-soft);color:var(--accent);padding:.75rem 1rem;font-weight:700">'+esc(ui.notice)+'</p>':"");
+  return h;
 }
+
+/* ---- passport (dashboard + wallet) ---- */
 function passportView(){
-  var placement=ROLES[0], ready=readiness(placement);
+  var ready=readiness(ROLES[0]);
   var missing=ready.rows.filter(function(r){return r.status==="missing"||r.status==="expired";});
-  var cpd=state.certs.filter(function(c){return c.category==="CPD";})
-    .reduce(function(s,c){return s+(c.hours||0);},0);
-  var goal=state.profile.cpdGoalHours;
-  var verified=state.certs.filter(function(c){return c.tier==="issuer";}).length;
+  var cpd=cpdTotal(), goal=state.profile.cpdGoalHours||0;
+  var checked=state.certs.filter(function(c){return c.tier!=="self";}).length;
   var lead=state.profile.reminderLeadDays;
   var expiring=state.certs.filter(function(c){var s=certStatus(c);return s==="expiring"||s==="expired";})
     .sort(function(a,b){return (daysUntil(a.expiresOn)||0)-(daysUntil(b.expiresOn)||0);});
@@ -365,39 +470,44 @@ function passportView(){
     if(ui.cat!=="All"&&c.category!==ui.cat)return false;
     if(ui.tier!=="All"&&c.tier!==ui.tier)return false;
     return !q||(c.title+" "+c.issuer+" "+c.category).toLowerCase().indexOf(q)>-1;});
+  var empty=state.certs.length===0;
   var h='<div class="view">';
-  /* hero */
   h+='<section class="hero" aria-label="Placement readiness" style="margin-top:1.25rem;border-radius:1.75rem;overflow:hidden">'
    +'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:1.5rem">'
    +ring(ready.current,ready.total)
    +'<div style="flex:1;min-width:13rem"><p class="small" style="margin:0;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#a7f3d0">Placement readiness</p>'
    +'<h1 style="margin:.25rem 0 0;font-size:1.75rem;font-weight:800;line-height:1.15">'
-   +(missing.length===0?"You're placement-ready":"Almost placement-ready")+'</h1>'
-   +'<p style="margin:.75rem 0 0">'+(missing.length===0
-      ?"Everything on the placement checklist is current. You're ready to share."
-      :missing.length+" item"+(missing.length===1?"":"s")+" to fix: "+esc(missing.map(function(r){return r.label;}).join(", "))+".")+'</p>'
+   +(empty?"Start your portfolio":missing.length===0?"You're placement-ready":"Building your portfolio")+'</h1>'
+   +'<p style="margin:.75rem 0 0">'+(empty
+      ?"Upload your first certificate and this ring starts filling. Each one you add ticks off the placement checklist."
+      :missing.length===0
+        ?"Everything on the placement checklist is current. You're ready to share."
+        :missing.length+" item"+(missing.length===1?"":"s")+" still to add or renew: "+esc(missing.map(function(r){return r.label;}).join(", "))+".")+'</p>'
    +(next?'<p class="glass small" style="display:inline-flex;align-items:center;gap:.4rem;margin:.75rem 0 0;border-radius:999px;padding:.4rem .75rem;font-weight:700">'
       +I.cal+' Next expiry: '+esc(next.title)+' · '+fmtDate(next.expiresOn)+'</p>':"")
+   +(empty&&!isDemo?'<p style="margin:1rem 0 0"><button type="button" class="btn" data-action="add" style="background:#f0d48a;color:#07332e">'+I.upload.replace('width="13" height="13"','width="17" height="17"')+' Upload your first certificate</button></p>':"")
    +'</div></div>'
    +'<div style="display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid rgba(255,255,255,.15);text-align:center">'
-   +[[fmtHours(cpd),"CPD of "+goal+"h goal"],[verified,"Issuer-verified"],[state.certs.length,"In wallet"]].map(function(s,i){
+   +[[fmtHours(cpd),"CPD of "+goal+"h goal"],[checked,"Checked"],[state.certs.length,"In wallet"]].map(function(s,i){
       return '<div style="padding:.75rem .5rem;'+(i?'border-left:1px solid rgba(255,255,255,.15)':'')+'">'
        +'<p class="disp" style="margin:0;font-size:1.25rem;font-weight:700">'+s[0]+'</p>'
        +'<p style="margin:0;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#a7f3d0">'+s[1]+'</p></div>';}).join("")
    +'</div><div style="padding:0 1.25rem 1.25rem"><div class="progress" role="progressbar" aria-valuenow="'+Math.min(cpd,goal)+'" aria-valuemin="0" aria-valuemax="'+goal+'" aria-label="CPD hours progress">'
    +'<div style="width:'+(goal>0?Math.min(100,cpd/goal*100):0)+'%"></div></div>'
    +'<p style="margin:.4rem 0 0;font-size:.75rem;color:#d1fae5">'
-   +(cpd>=goal?"CPD goal reached for this period.":fmtHours(goal-cpd)+" to go to reach your CPD goal.")+'</p></div></section>';
+   +(goal>0&&cpd>=goal?"CPD goal reached for this period.":goal>0?fmtHours(Math.max(0,goal-cpd))+" to go to reach your CPD goal.":"Set a CPD goal in your Profile.")+'</p></div></section>';
   /* reminders */
   h+='<section aria-label="Expiry reminders" style="margin-top:2.25rem">'
    +'<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem">'
    +'<h2 style="margin:0;display:flex;align-items:center;gap:.5rem;font-size:1.25rem;font-weight:800"><span style="color:var(--accent);display:flex">'+I.bell+'</span> Expiry reminders</h2>'
-   +'<label class="small dim" style="display:flex;align-items:center;gap:.5rem">Warn me '
+   +(isDemo?"":'<label class="small dim" style="display:flex;align-items:center;gap:.5rem">Warn me '
    +'<select id="lead" aria-label="Reminder lead time in days" style="border:1px solid var(--border);border-radius:.5rem;background:var(--surface);padding:.3rem .5rem;font-weight:700">'
    +[30,60,90,180].map(function(d){return '<option value="'+d+'"'+(d===lead?" selected":"")+'>'+d+' days before</option>';}).join("")
-   +'</select></label></div>';
+   +'</select></label>')+'</div>';
   if(!expiring.length){
-    h+='<p class="card dim" style="margin-top:.75rem;border-radius:1.5rem;padding:1.25rem">Nothing expires in the next '+lead+' days. Nice and calm.</p>';
+    h+='<p class="card dim" style="margin-top:.75rem;border-radius:1.5rem;padding:1.25rem">'
+     +(empty?"No certificates yet — once you add some with expiry dates, anything expiring soon shows up here."
+            :"Nothing expires in the next "+lead+" days. Nice and calm.")+'</p>';
   }else{
     h+='<ul class="plain" style="margin-top:.75rem;display:grid;gap:.5rem">'+expiring.map(function(c){
       var st=certStatus(c);
@@ -413,76 +523,64 @@ function passportView(){
   h+='<section aria-label="Certificate wallet" style="margin-top:2.5rem">'
    +'<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">'
    +'<h2 style="margin:0;font-size:1.25rem;font-weight:800">Certificate wallet</h2>'
-   +'<button type="button" class="btn" data-action="add">'+I.plus+' Add certificate</button></div>'
-   +'<p class="small dim" style="margin:.25rem 0 0">Every certification in one place — not just CPD. Tap any item to see how its verification works.</p>'
-   +'<div style="position:relative;margin-top:1rem"><span style="position:absolute;left:.85rem;top:50%;transform:translateY(-50%);color:var(--dim);display:flex">'+I.search+'</span>'
-   +'<input id="search" aria-label="Search certificates" value="'+esc(ui.search)+'" placeholder="Search title, issuer or category…" '
-   +'class="card" style="width:100%;border-radius:999px;padding:.75rem 1rem .75rem 2.75rem;font-size:1rem"></div>'
-   +'<div style="margin-top:.75rem;display:flex;flex-wrap:wrap;gap:.5rem" role="group" aria-label="Filter by category">'
-   +["All"].concat(CATEGORIES).map(function(cat){
-      return '<button type="button" class="filterbtn" data-action="cat" data-cat="'+esc(cat)+'" aria-pressed="'+(ui.cat===cat)+'">'+esc(cat)+'</button>';}).join("")
-   +'</div><div style="margin-top:.5rem;display:flex;flex-wrap:wrap;gap:.5rem" role="group" aria-label="Filter by verification level">'
-   +[["All","All verification levels"],["issuer","Issuer-verified"],["document","Document-checked"],["self","Self-uploaded"]].map(function(t){
-      return '<button type="button" class="filterbtn tierf" data-action="tier" data-tier="'+t[0]+'" aria-pressed="'+(ui.tier===t[0])+'">'+t[1]+'</button>';}).join("")
-   +'</div>';
-  if(!filtered.length){
-    h+='<p class="card dim" style="margin-top:1rem;border-radius:1.5rem;padding:1.25rem">No certificates match that search and filter.</p>';
+   +(isDemo?"":'<button type="button" class="btn" data-action="add">'+I.plus+' Add certificate</button>')+'</div>'
+   +'<p class="small dim" style="margin:.25rem 0 0">Every certification in one place — not just CPD. Tap any item to see its file and how its verification works.</p>';
+  if(empty){
+    h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:2rem 1.5rem;text-align:center">'
+     +'<span style="display:flex;justify-content:center;color:var(--accent)">'+I.award+'</span>'
+     +'<h3 style="margin:.75rem 0 0;font-size:1.125rem;font-weight:800">Your wallet is empty — for now</h3>'
+     +'<p class="small dim" style="margin:.4rem auto 0;max-width:24rem">Add certificates one by one: the PDF or a photo, who issued it, and when it expires. Start with whatever you already have — a CPD certificate, First Aid, your WWCC.</p>'
+     +(isDemo?"":'<button type="button" class="btn btn-accent" data-action="add" style="margin-top:1rem">'+I.plus+' Upload your first certificate</button>')
+     +'</div>';
   }else{
-    h+='<ul class="plain grid2" style="margin-top:1rem">'+filtered.map(function(c){
-      var st=certStatus(c);
-      return '<li><button type="button" class="card certcard" data-action="open" data-id="'+c.id+'">'
-       +'<span style="display:flex;align-items:flex-start;gap:.9rem"><span class="tile">'+catIcon(c.category)+'</span>'
-       +'<span style="flex:1;min-width:0"><span class="disp" style="display:block;font-weight:700;line-height:1.3">'+esc(c.title)+'</span>'
-       +'<span class="small dim" style="display:block;margin-top:.15rem">'+esc(c.issuer)+'</span></span>'
-       +'<span class="dim" style="margin-top:.6rem;display:flex">'+I.chev+'</span></span>'
-       +'<span style="margin-top:.75rem;display:flex;flex-wrap:wrap;gap:.4rem">'+tierBadge(c.tier)+statusPill(st,c)
-       +'<span class="badge chip">'+esc(c.category)+'</span>'
-       +(c.hours!==null&&c.hours!==undefined?'<span class="badge chip">'+c.hours+'h</span>':"")+'</span>'
-       +'<span class="small dim" style="display:block;margin-top:.6rem">Issued '+(c.issuedOn?fmtDate(c.issuedOn):"—")+' · '
-       +(c.expiresOn?"Expires "+fmtDate(c.expiresOn):"No expiry date")+'</span></button></li>';}).join("")+'</ul>';
+    h+='<div style="position:relative;margin-top:1rem"><span style="position:absolute;left:.85rem;top:50%;transform:translateY(-50%);color:var(--dim);display:flex">'+I.search+'</span>'
+     +'<input id="search" aria-label="Search certificates" value="'+esc(ui.search)+'" placeholder="Search title, issuer or category…" '
+     +'class="card" style="width:100%;border-radius:999px;padding:.75rem 1rem .75rem 2.75rem;font-size:1rem"></div>'
+     +'<div style="margin-top:.75rem;display:flex;flex-wrap:wrap;gap:.5rem" role="group" aria-label="Filter by category">'
+     +["All"].concat(CATEGORIES).map(function(cat){
+        return '<button type="button" class="filterbtn" data-action="cat" data-cat="'+esc(cat)+'" aria-pressed="'+(ui.cat===cat)+'">'+esc(cat)+'</button>';}).join("")
+     +'</div><div style="margin-top:.5rem;display:flex;flex-wrap:wrap;gap:.5rem" role="group" aria-label="Filter by verification level">'
+     +[["All","All verification levels"],["document","Document-checked"],["self","Self-uploaded"]].concat(isDemo?[["issuer","Issuer-verified"]]:[]).map(function(t){
+        return '<button type="button" class="filterbtn tierf" data-action="tier" data-tier="'+t[0]+'" aria-pressed="'+(ui.tier===t[0])+'">'+t[1]+'</button>';}).join("")
+     +'</div>';
+    if(!filtered.length){
+      h+='<p class="card dim" style="margin-top:1rem;border-radius:1.5rem;padding:1.25rem">No certificates match that search and filter.</p>';
+    }else{
+      h+='<ul class="plain grid2" style="margin-top:1rem">'+filtered.map(function(c){
+        var st=certStatus(c);
+        return '<li><button type="button" class="card certcard" data-action="open" data-id="'+c.id+'">'
+         +'<span style="display:flex;align-items:flex-start;gap:.9rem"><span class="tile">'+catIcon(c.category)+'</span>'
+         +'<span style="flex:1;min-width:0"><span class="disp" style="display:block;font-weight:700;line-height:1.3">'+esc(c.title)+'</span>'
+         +'<span class="small dim" style="display:block;margin-top:.15rem">'+esc(c.issuer)+'</span></span>'
+         +'<span class="dim" style="margin-top:.6rem;display:flex">'+I.chev+'</span></span>'
+         +'<span style="margin-top:.75rem;display:flex;flex-wrap:wrap;gap:.4rem">'+tierBadge(c.tier)+statusPill(st,c)
+         +'<span class="badge chip">'+esc(c.category)+'</span>'
+         +(c.hours!==null&&c.hours!==undefined&&c.hours!==""?'<span class="badge chip">'+c.hours+'h</span>':"")
+         +(c.hasFile?'<span class="badge chip">'+I.file+' File attached</span>':"")+'</span>'
+         +'<span class="small dim" style="display:block;margin-top:.6rem">Issued '+(c.issuedOn?fmtDate(c.issuedOn):"—")+' · '
+         +(c.expiresOn?"Expires "+fmtDate(c.expiresOn):"No expiry date")+'</span></button></li>';}).join("")+'</ul>';
+    }
   }
   h+='</section>';
   /* verification explainer */
   h+='<section class="card" aria-label="Verification levels" style="margin-top:2rem;border-radius:1.75rem;padding:1.5rem">'
-   +'<h2 style="margin:0;display:flex;align-items:center;gap:.5rem;font-size:1.25rem;font-weight:800"><span style="color:var(--accent);display:flex">'+I.shield+'</span> Why this beats a LinkedIn list</h2>'
-   +'<p class="dim" style="margin:.5rem 0 0">Anyone can type a credential into LinkedIn. Here, every item shows how much it can be trusted:</p>'
+   +'<h2 style="margin:0;display:flex;align-items:center;gap:.5rem;font-size:1.25rem;font-weight:800"><span style="color:var(--accent);display:flex">'+I.shield+'</span> Honest verification</h2>'
+   +'<p class="dim" style="margin:.5rem 0 0">Anyone can type a credential into LinkedIn. Here, every item shows how much it can be trusted — and nothing is ever auto-labelled as verified:</p>'
    +'<ul class="plain" style="margin-top:.75rem;display:grid;gap:.75rem">'
-   +Object.keys(TIER).map(function(t){
+   +["self","document","issuer"].map(function(t){
       return '<li style="display:flex;gap:.75rem;align-items:flex-start"><span style="flex:none">'+tierBadge(t)+'</span>'
        +'<p class="small dim" style="flex:1;margin:0">'+TIER[t].blurb+'</p></li>';}).join("")
-   +'</ul></section>';
-  /* share settings */
-  h+='<section class="card" aria-label="HR share settings" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem">'
-   +'<h2 style="margin:0;display:flex;align-items:center;gap:.5rem;font-size:1.25rem;font-weight:800"><span style="color:var(--accent);display:flex">'+I.link+'</span> Share with HR</h2>'
-   +'<p class="small dim" style="margin:.5rem 0 0">You control the link: turn sharing off any time, and set when the link stops working. HR never gets editing access. Preview it in the <strong>HR view</strong> tab.</p>'
-   +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;align-items:center;gap:1rem">'
-   +'<label style="display:flex;align-items:center;gap:.5rem;font-weight:700;cursor:pointer;padding:.4rem 0">'
-   +'<input type="checkbox" id="share-on" '+(state.profile.shareEnabled?"checked":"")+' style="width:1.25rem;height:1.25rem;accent-color:#0b4f4a"> Share link is on</label>'
-   +'<label class="small" style="display:flex;align-items:center;gap:.5rem;font-weight:700">Link expires '
-   +'<input type="date" id="share-exp" aria-label="Share link expiry date" value="'+esc(state.profile.shareExpiresOn||"")+'" '
-   +'style="border:1px solid var(--border);border-radius:.5rem;background:var(--surface);padding:.4rem .5rem"></label></div></section>';
-  /* pricing */
-  h+='<section aria-label="Pricing teaser" style="margin-top:1.5rem">'
-   +'<h2 style="margin:0;font-size:1.25rem;font-weight:800">Prototype pricing idea</h2>'
-   +'<div class="grid3" style="margin-top:.75rem">'
-   +[["Free","A$0","Wallet, expiry dates and one share link for students.",0],
-     ["Premium","A$6/month","Unlimited certificates, smart reminders, verified sharing.",1],
-     ["Employer","Per check","HR verification workspace for clinics and providers.",0]].map(function(p){
-      return '<div class="'+(p[3]?"hero":"card")+'" style="border-radius:1.5rem;padding:1.5rem">'
-       +'<p class="small" style="margin:0;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:'+(p[3]?"#a7f3d0":"var(--dim)")+'">'+p[0]+'</p>'
-       +'<p class="disp" style="margin:.25rem 0 0;font-size:1.25rem;font-weight:700">'+p[1]+'</p>'
-       +'<p class="small" style="margin:.25rem 0 0;color:'+(p[3]?"rgba(236,253,245,.92)":"var(--dim)")+'">'+p[2]+'</p></div>';}).join("")
-   +'</div><button type="button" class="linkbtn dim" data-action="reset" style="margin-top:1.25rem;display:inline-flex;align-items:center;gap:.4rem;color:var(--dim)">'
-   +I.reset+' Reset prototype example data</button></section></div>';
+   +'</ul><div style="margin-top:1rem;border-top:1px solid var(--border);padding-top:1rem">'+privacyNote()+'</div></section></div>';
   return h;
 }
 
+/* ---- checklists ---- */
 function checklistsView(){
   var role=ROLES.filter(function(r){return r.id===ui.roleId;})[0]||ROLES[0];
   var rr=readiness(role);
   var h='<section class="view" aria-label="Role checklists" style="margin:1.5rem auto 0;max-width:48rem">'
    +'<h1 style="margin:0;font-size:1.5rem;font-weight:800">Am I ready for this role?</h1>'
-   +'<p class="dim" style="margin:.25rem 0 0">Each checklist matches your wallet against what that setting usually requires — current, expiring, expired or missing, at a glance.</p>'
+   +'<p class="dim" style="margin:.25rem 0 0">Each checklist matches your wallet against what that setting usually requires. Items tick automatically when a matching current certificate exists — or mark one done manually if it lives outside '+esc(BRAND.name)+'.</p>'
    +'<div style="margin-top:1rem;display:grid;grid-template-columns:1fr 1fr;gap:.5rem" role="group" aria-label="Choose a role checklist">'
    +ROLES.map(function(r){var x=readiness(r),on=r.id===ui.roleId;
       return '<button type="button" data-action="role" data-role="'+r.id+'" aria-pressed="'+on+'" class="'+(on?"hero":"card")+'" '
@@ -504,79 +602,126 @@ function checklistsView(){
        +(bad?I.x:row.status==="expiring"?I.clock:I.check)+'</span>'
        +'<span style="flex:1;min-width:0"><span style="display:block;font-weight:700;line-height:1.3">'+esc(row.label)+'</span>'
        +'<span class="small dim" style="display:block">'
-       +(row.cert?esc(row.cert.title)+' · '+(row.cert.expiresOn?"expires "+fmtDate(row.cert.expiresOn):"no expiry"):esc(row.hint))+'</span>'
-       +(row.cert?'<span style="display:block;margin-top:.3rem">'+tierBadge(row.cert.tier)+'</span>':"")+'</span>'
+       +(row.status==="manual"?"Marked done by you — no certificate in the wallet for this yet."
+         :row.cert?esc(row.cert.title)+' · '+(row.cert.expiresOn?"expires "+fmtDate(row.cert.expiresOn):"no expiry"):esc(row.hint))+'</span>'
+       +(row.cert&&row.status!=="manual"?'<span style="display:block;margin-top:.3rem">'+tierBadge(row.cert.tier)+'</span>':"")+'</span>'
        +'<span style="display:flex;flex:none;flex-direction:column;align-items:flex-end;gap:.3rem">'+statusPill(row.status,row.cert)
-       +(row.cert
+       +(row.cert&&row.status!=="manual"
           ?'<button type="button" class="linkbtn small" data-action="open" data-id="'+row.cert.id+'">View</button>'
-          :'<button type="button" class="linkbtn small" data-action="add" data-req="'+row.key+'">Add it</button>')
+          :(isDemo?"":'<button type="button" class="linkbtn small" data-action="add" data-req="'+row.key+'">Add it</button>'))
+       +(!isDemo&&(bad||row.status==="manual")
+          ?'<button type="button" class="linkbtn small" data-action="override" data-req="'+row.key+'" style="color:var(--dim)">'
+            +(row.manual?"Undo manual mark":"Mark done manually")+'</button>':"")
        +'</span></li>';}).join("")
    +'</ul></div></section>';
   return h;
 }
+
+/* ---- HR view (preview/export only in this version) ---- */
 function hrView(){
+  var p=state.profile;
   var placement=readiness(ROLES[0]);
-  var missing=placement.rows.filter(function(r){return r.status==="missing"||r.status==="expired";});
-  var cpd=state.certs.filter(function(c){return c.category==="CPD";}).reduce(function(s,c){return s+(c.hours||0);},0);
-  var verified=state.certs.filter(function(c){return c.tier==="issuer";}).length;
-  var checked=state.certs.filter(function(c){return c.tier==="document";}).length;
+  var shared=state.certs.filter(function(c){return c.share!==false;});
+  var cpd=shared.filter(function(c){return c.category==="CPD";}).reduce(function(s,c){return s+(Number(c.hours)||0);},0);
+  var checked=shared.filter(function(c){return c.tier!=="self";}).length;
   var h='<section class="view" aria-label="HR share view" style="margin:1.5rem auto 0;max-width:48rem">'
    +'<div class="small" style="display:flex;align-items:flex-start;gap:.5rem;border-radius:1rem;background:var(--accent-soft);color:var(--accent);padding:.6rem .85rem">'
    +'<span style="margin-top:.1rem;display:flex;flex:none">'+I.building+'</span>'
-   +'<p style="margin:0">This is exactly what an employer sees from the share link — read-only, no account needed, and only while sharing is switched on.</p></div>';
-  if(!state.profile.shareEnabled){
+   +'<p style="margin:0">This is a <strong>preview</strong> of what an employer would see. In this version your files stay on your device — there is no live public profile yet. Use Export to send a copy of your profile details.</p></div>';
+  if(!isDemo){
+    h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
+     +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">You control what HR sees</h2>'
+     +'<label class="checkrow" style="margin-top:.5rem"><input type="checkbox" id="share-on" '+(p.shareEnabled?"checked":"")+'> Sharing is on</label>'
+     +'<label class="small" style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;font-weight:700;margin-top:.25rem">Share expires '
+     +'<input type="date" id="share-exp" aria-label="Share expiry date" value="'+esc(p.shareExpiresOn||"")+'" '
+     +'style="border:1px solid var(--border);border-radius:.5rem;background:var(--surface);padding:.4rem .5rem"></label>'
+     +(state.certs.length
+        ?'<p class="small dim" style="margin:1rem 0 .25rem;font-weight:700">Certificates included:</p><ul class="plain">'
+         +state.certs.map(function(c){
+            return '<li><label class="checkrow small"><input type="checkbox" class="share-toggle" data-id="'+c.id+'" '+(c.share!==false?"checked":"")+'> '
+             +esc(c.title)+' <span class="dim">· '+esc(c.issuer)+'</span></label></li>';}).join("")+'</ul>'
+        :'<p class="small dim" style="margin:.75rem 0 0">No certificates yet — add some and choose which ones HR can see.</p>')
+     +'<button type="button" class="btn btn-ghost" data-action="export" style="margin-top:1rem">'+I.download+' Export my profile (JSON)</button>'
+     +'</div>';
+  }
+  if(!p.shareEnabled){
     h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:2rem;text-align:center">'
      +'<span class="dim" style="display:flex;justify-content:center">'+I.link+'</span>'
-     +'<h1 style="margin:.75rem 0 0;font-size:1.25rem;font-weight:700">This share link is switched off</h1>'
-     +'<p class="dim" style="margin:.5rem auto 0;max-width:24rem">The holder has paused sharing, so HR sees nothing. Turn it back on from “Share with HR” in My Certport.</p></div></section>';
+     +'<h2 style="margin:.75rem 0 0;font-size:1.25rem;font-weight:700">Sharing is switched off</h2>'
+     +'<p class="dim" style="margin:.5rem auto 0;max-width:24rem">HR would see nothing right now. Turn sharing on above when you are ready.</p></div></section>';
     return h;
   }
+  var sub=[p.headline,p.organisation,p.location].filter(Boolean).join(" · ");
   h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;overflow:hidden">'
    +'<div class="hero" style="padding:1.5rem">'
    +'<p class="small" style="margin:0;display:flex;align-items:center;gap:.4rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#a7f3d0">'
-   +I.grad+' '+esc(BRAND.name)+' · Verified profile</p>'
-   +'<h1 style="margin:.25rem 0 0;font-size:1.5rem;font-weight:800">'+esc(state.profile.displayName)+'</h1>'
-   +'<p class="small" style="margin:0;color:#d1fae5">'+esc(state.profile.headline)+'</p>'
+   +I.grad+' '+esc(BRAND.name)+' · Profile preview</p>'
+   +'<div style="margin-top:.75rem;display:flex;align-items:center;gap:.9rem">'+avatarHtml("3.5rem")
+   +'<div style="min-width:0"><h1 style="margin:0;font-size:1.5rem;font-weight:800;line-height:1.2">'+esc(p.displayName)+'</h1>'
+   +'<p class="small" style="margin:0;color:#d1fae5">'+esc(sub)+'</p></div></div>'
    +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.5rem" class="small">'
-   +["Placement: "+placement.current+"/"+placement.total+" current",verified+" issuer-verified",
-     checked+" document-checked",fmtHours(cpd)+" CPD"].map(function(s){
+   +["Placement: "+placement.current+"/"+placement.total+" current",checked+" checked",
+     fmtHours(cpd)+" CPD",shared.length+" certificates shared"].map(function(s){
       return '<span class="glass" style="border-radius:999px;padding:.3rem .75rem;font-weight:700">'+esc(s)+'</span>';}).join("")
+   +'</div>'
+   +(p.shareExpiresOn?'<p class="small" style="margin:.75rem 0 0;color:#d1fae5">Shared until '+fmtDate(p.shareExpiresOn)+'.</p>':"")
    +'</div></div>'
-   +'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1rem;padding:1.25rem">'+protoQr()
-   +'<div style="flex:1;min-width:13rem"><h2 style="margin:0;font-size:1rem;font-weight:700">Consent-controlled share link</h2>'
-   +'<p class="small" style="margin:.4rem 0 0;word-break:break-all;border-radius:.75rem;background:var(--surface-alt);padding:.5rem .75rem;font-weight:700;color:var(--accent)">certport.example/p/jordan-lee?token=prototype</p>'
-   +'<p class="small dim" style="margin:.5rem 0 0">Shared by the holder'
-   +(state.profile.shareExpiresOn?" · link expires "+fmtDate(state.profile.shareExpiresOn):" · no link expiry set")
-   +'. Prototype QR is decorative and not scannable.</p>'
-   +(missing.length?'<p class="small" style="margin:.5rem 0 0;border-radius:.75rem;background:var(--amber-bg);color:var(--amber);padding:.5rem .75rem;font-weight:700">Still to provide: '
-      +esc(missing.map(function(r){return r.label;}).join(", "))+'.</p>':"")
-   +'</div></div></div>'
-   +'<h2 style="margin:2rem 0 0;font-size:1.25rem;font-weight:800">Credentials on file</h2>'
-   +'<ul class="plain" style="margin-top:.75rem;display:grid;gap:.65rem">'
-   +state.certs.map(function(c){var st=certStatus(c);
-      return '<li class="card" style="border-radius:1.5rem;padding:1.25rem">'
-       +'<div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.5rem">'
-       +'<div style="min-width:0"><p class="disp" style="margin:0;font-weight:700;line-height:1.3">'+esc(c.title)+'</p>'
-       +'<p class="small dim" style="margin:0">'+esc(c.issuer)
-       +(c.hours!==null&&c.hours!==undefined?" · "+c.hours+"h":"")+' · '
-       +(c.expiresOn?"expires "+fmtDate(c.expiresOn):"no expiry date")+'</p></div>'
-       +statusPill(st,c)+'</div>'
-       +'<div style="margin-top:.65rem;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem">'+tierBadge(c.tier)
-       +(c.credentialId?'<span class="tiny dim" style="font-weight:700">ID '+esc(c.credentialId)+'</span>':"")
-       +'<button type="button" class="linkbtn small" data-action="open" data-id="'+c.id+'" style="margin-left:auto">How was this verified?</button>'
-       +'</div></li>';}).join("")
-   +'</ul><p class="small dim" style="margin-top:1rem">Self-uploaded items are labelled honestly and have not been checked. '
-   +'Issuer-verified items are confirmed by the issuing organisation in the full product; this prototype uses example data.</p></section>';
+   +'<h2 style="margin:2rem 0 0;font-size:1.25rem;font-weight:800">Credentials on file</h2>';
+  if(!shared.length){
+    h+='<p class="card dim" style="margin-top:.75rem;border-radius:1.5rem;padding:1.25rem">No certificates shared yet.</p>';
+  }else{
+    h+='<ul class="plain" style="margin-top:.75rem;display:grid;gap:.65rem">'
+     +shared.map(function(c){var st=certStatus(c);
+        return '<li class="card" style="border-radius:1.5rem;padding:1.25rem">'
+         +'<div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.5rem">'
+         +'<div style="min-width:0"><p class="disp" style="margin:0;font-weight:700;line-height:1.3">'+esc(c.title)+'</p>'
+         +'<p class="small dim" style="margin:0">'+esc(c.issuer)
+         +(c.hours!==null&&c.hours!==undefined&&c.hours!==""?" · "+c.hours+"h":"")+' · '
+         +(c.expiresOn?"expires "+fmtDate(c.expiresOn):"no expiry date")+'</p></div>'
+         +statusPill(st,c)+'</div>'
+         +'<div style="margin-top:.65rem;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem">'+tierBadge(c.tier)
+         +(c.credentialId?'<span class="tiny dim" style="font-weight:700">ID '+esc(c.credentialId)+'</span>':"")
+         +'<button type="button" class="linkbtn small" data-action="open" data-id="'+c.id+'" style="margin-left:auto">How was this verified?</button>'
+         +'</div></li>';}).join("")
+     +'</ul>';
+  }
+  h+='<p class="small dim" style="margin-top:1rem">Self-uploaded items are labelled honestly and have not been checked. '
+   +'Certificate files themselves stay on the holder\'s device in this version.</p></section>';
   return h;
 }
-function emptyView(){
-  return '<section class="view" style="padding:3.5rem 0;text-align:center">'
-   +'<span style="display:flex;justify-content:center;color:var(--accent)">'+I.award+'</span>'
-   +'<h1 style="margin:1rem 0 0;font-size:1.5rem;font-weight:800">Your '+esc(BRAND.name)+' is empty</h1>'
-   +'<p class="dim" style="margin:.5rem auto 0;max-width:28rem">Load the prototype examples to see the dashboard, checklists and HR view working, or add your first certificate yourself.</p>'
-   +'<div style="margin-top:1.5rem;display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem">'
-   +'<button type="button" class="btn btn-accent" data-action="seed">Load prototype examples</button>'
-   +'<button type="button" class="btn btn-ghost" data-action="add">Add a certificate</button></div></section>';
+
+/* ---- profile / settings ---- */
+function profileView(){
+  if(isDemo){
+    return '<section class="view" style="margin:1.5rem auto 0;max-width:40rem">'
+     +'<div class="card" style="border-radius:1.75rem;padding:2rem;text-align:center">'
+     +'<h1 style="margin:0;font-size:1.25rem;font-weight:800">This is the demo profile</h1>'
+     +'<p class="dim" style="margin:.5rem auto 0;max-width:24rem">Exit the demo to create or edit your own profile. Demo changes are never saved.</p>'
+     +'<button type="button" class="btn btn-accent" data-action="exit-demo" style="margin-top:1rem">Exit demo</button></div></section>';
+  }
+  var h='<section class="view" aria-label="Profile and settings" style="margin:1.5rem auto 0;max-width:40rem">'
+   +'<h1 style="margin:0;font-size:1.5rem;font-weight:800">Your profile</h1>'
+   +'<p class="dim" style="margin:.25rem 0 0">This is what appears on your '+esc(BRAND.name)+' and in the HR preview.</p>'
+   +'<form id="profile-form" class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
+   +'<div style="display:grid;gap:1rem">'+profileFields(state.profile,false)+'</div>'
+   +(ui.profileError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.5rem .75rem;font-weight:700">'+esc(ui.profileError)+'</p>':"")
+   +'<button type="submit" class="btn btn-accent" style="margin-top:1.25rem;width:100%;padding:.8rem 1.25rem">Save profile</button></form>'
+   +'<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
+   +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Backup &amp; restore</h2>'
+   +'<p class="small dim" style="margin:.4rem 0 0">Export downloads your profile and certificate details as a JSON file (certificate files themselves stay on this device — keep your originals safe too). Import restores from an export, replacing what is here now.</p>'
+   +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
+   +'<button type="button" class="btn btn-ghost" data-action="export">'+I.download+' Export backup</button>'
+   +'<label class="btn btn-ghost" style="cursor:pointer">'+I.upload.replace('width="13" height="13"','width="17" height="17"')+' Import backup'
+   +'<input id="import-file" type="file" accept="application/json,.json" style="display:none"></label></div>'
+   +'<div style="margin-top:1.25rem;border-top:1px solid var(--border);padding-top:1rem">'+privacyNote()+'</div></div>'
+   +'<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
+   +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Demo &amp; danger zone</h2>'
+   +'<p class="small dim" style="margin:.4rem 0 0">The demo uses example data, kept completely separate from your wallet.</p>'
+   +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
+   +'<button type="button" class="btn btn-ghost" data-action="demo">View demo</button>'
+   +'<button type="button" class="btn btn-danger" data-action="erase">'+I.trash+' Erase everything &amp; start over</button></div></div>'
+   +'<p class="tiny dim" style="margin:1rem 0 0;text-align:center">'+esc(BRAND.name)+' is a working name, pending trademark and domain clearance.</p></section>';
+  return h;
 }
 
 /* ---- modals ---- */
@@ -584,19 +729,19 @@ function detailModal(c){
   var st=certStatus(c);
   var steps=[
    {ok:c.tier!=="self",title:"1. Identity matches",body:c.tier==="self"
-      ?"Not checked yet — the name on the document hasn't been matched to the holder."
-      :"The name on the credential matches the "+BRAND.name+" holder."},
+      ?"Not checked yet — the name on the document hasn't been matched to you."
+      :"The name on the credential matches your profile."},
    {ok:c.tier==="issuer",title:"2. Issuer confirms",body:c.tier==="issuer"
-      ?"The issuing organisation confirms this credential on its own record."
+      ?"The issuing organisation confirms this credential on its own record. (Demo example.)"
       :c.tier==="document"
-        ?"Document and credential ID were checked, but the issuer hasn't confirmed it directly yet."
-        :"The issuer has not confirmed this credential."},
+        ?"Checked by you: "+(c.documentNote||"document/issuer link checked")+" — but the issuer hasn't confirmed it directly, so it is not labelled issuer-verified."
+        :"The issuer has not confirmed this credential. Add the issuer's verification link and check it to mark this document-checked."},
    {ok:st!=="expired",title:"3. Still current",body:c.expiresOn
       ?(st==="expired"?"Expired on "+fmtDate(c.expiresOn)+" — needs renewal.":"Current until "+fmtDate(c.expiresOn)+".")
       :"No expiry date applies to this credential."}];
   function fact(k,v){return '<div style="border-radius:1rem;background:var(--surface-alt);padding:.75rem">'
     +'<dt class="dim" style="font-weight:700">'+k+'</dt><dd style="margin:.15rem 0 0;font-weight:700;word-break:break-word">'+esc(v)+'</dd></div>';}
-  return '<div class="overlay" data-action="close-overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="'+esc(c.title)+'">'
+  var h='<div class="overlay" data-action="close-overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="'+esc(c.title)+'">'
    +'<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem"><div>'
    +'<h2 style="margin:0;font-size:1.25rem;font-weight:800;line-height:1.3">'+esc(c.title)+'</h2>'
    +'<p class="dim" style="margin:.15rem 0 0">'+esc(c.issuer)+'</p></div>'
@@ -606,81 +751,118 @@ function detailModal(c){
    +'<dl class="small" style="margin:1rem 0 0;display:grid;grid-template-columns:1fr 1fr;gap:.75rem">'
    +fact("Issued",c.issuedOn?fmtDate(c.issuedOn):"Not recorded")
    +fact("Expires",c.expiresOn?fmtDate(c.expiresOn):"No expiry date")
-   +fact("Hours",c.hours!==null&&c.hours!==undefined?c.hours+" hours":"—")
+   +fact("Hours",c.hours!==null&&c.hours!==undefined&&c.hours!==""?c.hours+" hours":"—")
    +fact("Credential ID",c.credentialId||"Not recorded")+'</dl>'
-   +(c.notes?'<p class="small dim" style="margin:.75rem 0 0">'+esc(c.notes)+'</p>':"")
-   +'<h3 style="margin:1.25rem 0 0;display:flex;align-items:center;gap:.5rem;font-size:1rem;font-weight:800"><span style="color:var(--accent);display:flex">'+I.finger+'</span> Double verification</h3>'
-   +'<p class="small dim" style="margin:.25rem 0 0">A PDF alone proves little — anyone can edit one. '+esc(BRAND.name)+' checks three things:</p>'
+   +(c.notes?'<p class="small dim" style="margin:.75rem 0 0">'+esc(c.notes)+'</p>':"");
+  if(c.hasFile){
+    h+='<div style="margin-top:1rem;border-radius:1rem;background:var(--surface-alt);padding:.9rem">'
+     +'<p class="small" style="margin:0;display:flex;align-items:center;gap:.45rem;font-weight:700">'+I.file+' '+esc(c.fileName||"Certificate file")
+     +(c.fileSize?' <span class="dim">· '+fmtSize(c.fileSize)+'</span>':"")+'</p>'
+     +'<p class="tiny dim" style="margin:.3rem 0 0">Stored on this device only.</p>'
+     +'<div style="margin-top:.7rem;display:flex;flex-wrap:wrap;gap:.6rem">'
+     +'<button type="button" class="btn btn-accent" data-action="view-file" data-id="'+c.id+'" style="padding:.55rem 1.1rem">'+I.eye+' View file</button>'
+     +'<button type="button" class="btn btn-ghost" data-action="download-file" data-id="'+c.id+'" style="padding:.55rem 1.1rem">'+I.download+' Download</button>'
+     +'</div></div>';
+  }else if(!isDemo){
+    h+='<p class="small dim" style="margin:1rem 0 0;border-radius:1rem;background:var(--surface-alt);padding:.9rem">No file attached yet. Tap Edit to attach the PDF or a photo of this certificate.</p>';
+  }
+  h+='<h3 style="margin:1.25rem 0 0;display:flex;align-items:center;gap:.5rem;font-size:1rem;font-weight:800"><span style="color:var(--accent);display:flex">'+I.finger+'</span> Double verification</h3>'
+   +'<p class="small dim" style="margin:.25rem 0 0">A PDF alone proves little — anyone can edit one. '+esc(BRAND.name)+' is honest about three checks:</p>'
    +'<ul class="plain" style="margin-top:.75rem;display:grid;gap:.65rem">'
    +steps.map(function(s){
       return '<li style="display:flex;gap:.75rem;border:1px solid var(--border);border-radius:1rem;padding:.75rem">'
        +'<span style="display:flex;align-items:center;justify-content:center;width:2rem;height:2rem;flex:none;border-radius:999px;background:var(--'+(s.ok?"green":"amber")+'-bg);color:var(--'+(s.ok?"green":"amber")+')">'
        +(s.ok?I.check:I.clock)+'</span><span><span style="display:block;font-weight:700">'+s.title+'</span>'
        +'<span class="small dim" style="display:block">'+esc(s.body)+'</span></span></li>';}).join("")
-   +'</ul><div class="small" style="margin-top:1rem;border-radius:1rem;background:var(--surface-alt);padding:.75rem">'
-   +'<p style="margin:0;font-weight:700">Tamper-evidence</p>'
-   +'<p class="dim" style="margin:.25rem 0 0;word-break:break-all">File fingerprint recorded at upload: '
-   +'<span style="font-family:ui-monospace,monospace;font-size:.75rem">'+esc(c.fileHash||"—")+'</span>. '
-   +'If the document is edited later, its fingerprint changes and the check fails.</p></div>'
+   +'</ul>'
    +(c.issuerUrl?'<p style="margin:1rem 0 0"><a href="'+esc(c.issuerUrl)+'" target="_blank" rel="noreferrer" '
-      +'style="display:inline-flex;align-items:center;gap:.4rem;font-weight:700;text-underline-offset:4px">Issuer website / source record '+I.ext+'</a></p>'
-      +'<p class="tiny dim" style="margin:.25rem 0 0">Prototype placeholder link — not a real issuer portal.</p>':"")
-   +(ui.view!=="hr"
-      ?'<div style="margin-top:1.25rem;display:flex;gap:.75rem">'
-       +'<button type="button" class="btn btn-ghost" data-action="edit" data-id="'+c.id+'" style="flex:1">'+I.pencil+' Edit</button>'
-       +'<button type="button" class="btn btn-danger" data-action="remove" data-id="'+c.id+'" style="flex:1">'+I.trash+' Remove</button></div>'
-      :"")
-   +'</div></div>';
+      +'style="display:inline-flex;align-items:center;gap:.4rem;font-weight:700;text-underline-offset:4px">Issuer website / verification link '+I.ext+'</a></p>':"");
+  if(!isDemo){
+    h+='<label class="checkrow small" style="margin-top:1rem"><input type="checkbox" class="share-toggle" data-id="'+c.id+'" '+(c.share!==false?"checked":"")+'> Include in HR view</label>'
+     +'<div style="margin-top:1rem;display:flex;gap:.75rem">'
+     +'<button type="button" class="btn btn-ghost" data-action="edit" data-id="'+c.id+'" style="flex:1">'+I.pencil+' Edit</button>'
+     +'<button type="button" class="btn btn-danger" data-action="remove" data-id="'+c.id+'" style="flex:1">'+I.trash+' Delete</button></div>';
+  }
+  h+='</div></div>';
+  return h;
 }
 function formModal(){
   var editing=ui.editingId?state.certs.filter(function(c){return c.id===ui.editingId;})[0]:null;
   var f=editing||{title:"",issuer:"",category:"CPD",hours:null,issuedOn:null,expiresOn:null,
-    issuerUrl:"",tier:"self",credentialId:"",requirementKey:ui.formReq||"",notes:""};
-  function field(id,label,inner){
-    inner=inner.replace(/^(<(?:input|select|textarea))/,'$1 aria-label="'+label.replace(/ \*$/,"")+'"');
-    return '<div class="field"><label for="'+id+'">'+label+'</label>'+inner+'</div>';}
+    issuerUrl:"",tier:"self",credentialId:"",requirementKey:ui.formReq||"",notes:"",
+    documentNote:"",share:true,hasFile:false,fileName:"",fileSize:0};
+  function field(id,label,inner,hint){
+    return '<div class="field"><label for="'+id+'">'+label+'</label>'+inner
+      +(hint?'<p class="tiny dim" style="margin:.3rem 0 0">'+hint+'</p>':"")+'</div>';}
   function input(id,val,extra){return '<input id="'+id+'" value="'+esc(val==null?"":val)+'" '+(extra||"")+'>';}
   return '<div class="overlay" data-action="close-overlay"><form class="sheet" id="cert-form" role="dialog" aria-modal="true" aria-label="'
    +(editing?"Edit certificate":"Add certificate")+'">'
    +'<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem"><div>'
    +'<h2 style="margin:0;font-size:1.25rem;font-weight:800">'+(editing?"Edit certificate":"Add a certificate")+'</h2>'
-   +'<p class="small dim" style="margin:.15rem 0 0">New entries start as self-uploaded until they\'re checked — that\'s the honest default.</p></div>'
+   +'<p class="small dim" style="margin:.15rem 0 0">One at a time — attach the file, add the details, done. New entries start as self-uploaded; that\'s the honest default.</p></div>'
    +'<button type="button" data-action="close" aria-label="Close form" style="flex:none;border:0;background:var(--surface-alt);border-radius:999px;width:2.5rem;height:2.5rem;display:flex;align-items:center;justify-content:center;color:var(--text)">'+I.x+'</button></div>'
    +'<div style="margin-top:1rem;display:grid;gap:1rem">'
-   +field("f-title","Certificate title *",input("f-title",f.title,'placeholder="e.g. Provide First Aid"'))
+   +field("f-file",(editing&&f.hasFile?"Replace certificate file":"Certificate file (PDF or photo)"),
+      '<input id="f-file" type="file" accept=".pdf,application/pdf,image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif">',
+      (editing&&f.hasFile
+        ?"Currently attached: "+esc(f.fileName||"file")+(f.fileSize?" ("+fmtSize(f.fileSize)+")":"")+". Choose a new file to replace it, or leave this empty to keep it. Max 15 MB."
+        :"PDF, JPG, PNG or HEIC, up to 15 MB. Stored on this device only — it never leaves your phone."))
+   +(editing&&f.hasFile?'<label class="checkrow small"><input type="checkbox" id="f-removefile"> Remove the attached file</label>':"")
+   +field("f-title","Certificate name *",input("f-title",f.title,'placeholder="e.g. Provide First Aid"'))
    +field("f-issuer","Issuing organisation *",input("f-issuer",f.issuer,'placeholder="e.g. Dementia Training Australia"'))
    +'<div class="formgrid">'
    +field("f-category","Category",'<select id="f-category">'+CATEGORIES.map(function(cat){
       return '<option'+(cat===f.category?" selected":"")+'>'+esc(cat)+'</option>';}).join("")+'</select>')
-   +field("f-hours","Hours earned",input("f-hours",f.hours,'type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1"'))
+   +field("f-hours","Hours / CPD",input("f-hours",f.hours,'type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1"'))
    +field("f-issued","Issue date",input("f-issued",f.issuedOn,'type="date"'))
    +field("f-expires","Expiry date",input("f-expires",f.expiresOn,'type="date"'))
    +'</div>'
+   +'<label class="checkrow small"><input type="checkbox" id="f-noexpiry" '+(editing&&!f.expiresOn?"checked":"")+'> This certificate has no expiry date</label>'
    +field("f-req","Counts towards checklist item",'<select id="f-req">'+REQUIREMENTS.map(function(r){
-      return '<option value="'+r[0]+'"'+(r[0]===f.requirementKey?" selected":"")+'>'+esc(r[1])+'</option>';}).join("")+'</select>')
-   +field("f-url","Issuer website / verification link",input("f-url",f.issuerUrl,'type="url" placeholder="https://…"'))
+      return '<option value="'+r[0]+'"'+(r[0]===f.requirementKey?" selected":"")+'>'+esc(r[1])+'</option>';}).join("")+'</select>',
+      "Link it so your placement checklist ticks automatically.")
+   +field("f-url","Issuer / verification link",input("f-url",f.issuerUrl,'type="url" placeholder="https://…"'))
    +'<div class="formgrid">'
    +field("f-cred","Credential ID",input("f-cred",f.credentialId,'placeholder="As printed on it"'))
    +field("f-tier","Verification level",'<select id="f-tier">'
-      +[["self","Self-uploaded"],["document","Document-checked (prototype)"],["issuer","Issuer-verified (prototype)"]].map(function(t){
+      +[["self","Self-uploaded"],["document","Document-checked"]].map(function(t){
         return '<option value="'+t[0]+'"'+(t[0]===f.tier?" selected":"")+'>'+t[1]+'</option>';}).join("")+'</select>')
    +'</div>'
+   +field("f-docnote","How did you check it? (required for document-checked)",
+      input("f-docnote",f.documentNote,'placeholder="e.g. Checked ID and name on the issuer portal, 21 Dec"'),
+      "Only mark document-checked if you actually checked the document or the issuer's link. Nothing here is ever auto-labelled issuer-verified.")
    +field("f-notes","Notes",'<textarea id="f-notes" rows="3" placeholder="Anything HR or future-you should know…">'+esc(f.notes)+'</textarea>')
+   +'<label class="checkrow small"><input type="checkbox" id="f-share" '+(f.share!==false?"checked":"")+'> Include in HR view</label>'
    +'</div>'
    +(ui.formError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.5rem .75rem;font-weight:700">'+esc(ui.formError)+'</p>':"")
    +'<button type="submit" class="btn btn-accent" style="margin-top:1.25rem;width:100%;padding:.8rem 1.25rem">'
    +(editing?"Save changes":"Add to my "+esc(BRAND.name))+'</button></form></div>';
 }
+function confirmModal(){
+  var c=ui.confirm;
+  return '<div class="overlay" data-action="close-overlay"><div class="sheet" role="alertdialog" aria-modal="true" aria-label="'+esc(c.title)+'">'
+   +'<h2 style="margin:0;font-size:1.25rem;font-weight:800">'+esc(c.title)+'</h2>'
+   +'<p class="dim" style="margin:.5rem 0 0">'+esc(c.body)+'</p>'
+   +'<div style="margin-top:1.25rem;display:flex;gap:.75rem">'
+   +'<button type="button" class="btn btn-ghost" data-action="confirm-cancel" style="flex:1">Keep it</button>'
+   +'<button type="button" class="btn btn-danger" data-action="confirm-yes" style="flex:1">'+esc(c.cta)+'</button>'
+   +'</div></div></div>';
+}
 
-/* ---- render & events ---- */
+/* ---- render ---- */
 function render(keepFocus){
   var app=document.getElementById("app");
-  var body = state.certs.length===0 && ui.view==="passport" ? emptyView()
-    : ui.view==="checklists" ? checklistsView()
-    : ui.view==="hr" ? hrView() : passportView();
-  app.innerHTML = header()+body;
+  if(!isDemo && !state.profile.setupDone){
+    app.innerHTML=setupView();
+  }else{
+    var body = ui.view==="checklists" ? checklistsView()
+      : ui.view==="hr" ? hrView()
+      : ui.view==="profile" ? profileView() : passportView();
+    app.innerHTML = header()+body;
+  }
   var modal=document.getElementById("modal-root");
-  if(ui.formOpen) modal.innerHTML=formModal();
+  if(ui.confirm) modal.innerHTML=confirmModal();
+  else if(ui.formOpen) modal.innerHTML=formModal();
   else if(ui.selectedId){
     var c=state.certs.filter(function(x){return x.id===ui.selectedId;})[0];
     modal.innerHTML=c?detailModal(c):"";
@@ -691,6 +873,23 @@ function render(keepFocus){
   }
 }
 function notice(msg){ui.notice=msg;}
+
+/* ---- actions ---- */
+function downloadBlob(blob, name){
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement("a"); a.href=url; a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url);},4000);
+}
+function exportBackup(){
+  var payload={app:"Certport",version:1,exportedOn:new Date().toISOString(),
+    note:"Profile and certificate details only. Certificate files stay on the device and are not included.",
+    profile:realState.profile,certs:realState.certs,overrides:realState.overrides,nextId:realState.nextId};
+  downloadBlob(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}),
+    "certport-backup-"+new Date().toISOString().slice(0,10)+".json");
+  notice("Backup exported — keep it somewhere safe.");
+  render();
+}
 document.addEventListener("click",function(e){
   var el=e.target.closest?e.target.closest("[data-action]"):null;
   if(!el)return;
@@ -701,17 +900,73 @@ document.addEventListener("click",function(e){
   else if(a==="cat"){ui.cat=el.getAttribute("data-cat");render();}
   else if(a==="tier"){ui.tier=el.getAttribute("data-tier");render();}
   else if(a==="open"){ui.selectedId=Number(el.getAttribute("data-id"));render();}
-  else if(a==="close"||a==="close-overlay"){ui.selectedId=null;ui.formOpen=false;ui.editingId=null;render();}
-  else if(a==="add"){ui.editingId=null;ui.formReq=el.getAttribute("data-req")||"";ui.formError="";ui.selectedId=null;ui.formOpen=true;render();}
+  else if(a==="close"||a==="close-overlay"){ui.selectedId=null;ui.formOpen=false;ui.editingId=null;ui.confirm=null;render();}
+  else if(a==="add"){if(isDemo)return;ui.editingId=null;ui.formReq=el.getAttribute("data-req")||"";ui.formError="";ui.selectedId=null;ui.formOpen=true;render();}
   else if(a==="edit"){ui.editingId=Number(el.getAttribute("data-id"));ui.formError="";ui.selectedId=null;ui.formOpen=true;render();}
   else if(a==="remove"){
     var id=Number(el.getAttribute("data-id"));
-    state.certs=state.certs.filter(function(c){return c.id!==id;});
-    ui.selectedId=null;save();notice("Certificate removed from the wallet.");render();}
-  else if(a==="seed"){var keep=state.installDismissed;state=seedState();state.installDismissed=keep;save();
-    notice("Prototype examples loaded.");render();}
-  else if(a==="reset"){var keep2=state.installDismissed;state=seedState();state.installDismissed=keep2;save();
-    ui.search="";ui.cat="All";ui.tier="All";notice("Prototype data reset to the example set.");render();}
+    var cert=state.certs.filter(function(c){return c.id===id;})[0];
+    ui.confirm={kind:"remove",id:id,title:"Delete this certificate?",
+      body:"“"+(cert?cert.title:"")+"” and its attached file will be removed from this device. This cannot be undone.",
+      cta:"Delete it"};
+    render();}
+  else if(a==="erase"){
+    ui.confirm={kind:"erase",title:"Erase everything?",
+      body:"Your profile, all certificates and all attached files on this device will be deleted, and you will start from the beginning. Export a backup first if you might want them back.",
+      cta:"Erase everything"};
+    render();}
+  else if(a==="confirm-cancel"){ui.confirm=null;ui.pendingImport=null;render();}
+  else if(a==="confirm-yes"){
+    var cf=ui.confirm; ui.confirm=null;
+    if(cf.kind==="remove"){
+      state.certs=state.certs.filter(function(c){return c.id!==cf.id;});
+      ui.selectedId=null; save();
+      fileDelete(cf.id).catch(function(){});
+      notice("Certificate deleted."); render();
+    }else if(cf.kind==="erase"){
+      realState=blankState(); state=realState; uiOldCerts=null; ui.view="passport";
+      ui.selectedId=null; ui.formOpen=false; ui.pendingAvatar=null;
+      try{localStorage.removeItem(STORE_KEY);}catch(err){}
+      OLD_KEYS.forEach(function(k){try{localStorage.removeItem(k);}catch(err){}});
+      fileClearAll().catch(function(){});
+      notice(""); render(); window.scrollTo(0,0);
+    }else if(cf.kind==="import"&&ui.pendingImport){
+      var imp=ui.pendingImport; ui.pendingImport=null;
+      realState=imp; state=realState; ui.view="passport"; ui.selectedId=null;
+      save(); notice("Backup imported. Note: certificate files are not part of a backup — re-attach them from your originals.");
+      render(); window.scrollTo(0,0);
+    }
+  }
+  else if(a==="override"){
+    var key=el.getAttribute("data-req");
+    if(state.overrides[key]) delete state.overrides[key]; else state.overrides[key]=true;
+    save(); render();}
+  else if(a==="demo"){isDemo=true;state=demoState();ui.view="passport";ui.notice="";ui.selectedId=null;ui.formOpen=false;render();window.scrollTo(0,0);}
+  else if(a==="exit-demo"){isDemo=false;state=realState;ui.view="passport";ui.notice="";ui.selectedId=null;ui.formOpen=false;render();window.scrollTo(0,0);}
+  else if(a==="migrate-fresh"){uiOldCerts=null;render();}
+  else if(a==="migrate-keep"){
+    realState.certs=(uiOldCerts||[]).map(function(c,i){
+      return {id:i+1,title:c.title||"Untitled",issuer:c.issuer||"",category:c.category||"Other",
+        hours:(c.hours===undefined?null:c.hours),issuedOn:c.issuedOn||null,expiresOn:c.expiresOn||null,
+        tier:"self",credentialId:c.credentialId||"",requirementKey:c.requirementKey||"",
+        issuerUrl:(c.issuerUrl&&c.issuerUrl.indexOf("example.com")===-1)?c.issuerUrl:"",
+        notes:c.notes||"",documentNote:"",share:true,fileName:"",fileSize:0,hasFile:false};});
+    realState.nextId=realState.certs.length+1;
+    uiOldCerts=null; render();}
+  else if(a==="export"){exportBackup();}
+  else if(a==="view-file"||a==="download-file"){
+    var fid=Number(el.getAttribute("data-id"));
+    fileGet(fid).then(function(rec){
+      if(!rec||!rec.blob){notice("That file could not be found on this device.");render();return;}
+      var url=URL.createObjectURL(rec.blob);
+      if(a==="download-file"){
+        var link=document.createElement("a");link.href=url;link.download=rec.name||"certificate";
+        document.body.appendChild(link);link.click();link.remove();
+      }else{
+        window.open(url,"_blank");
+      }
+      setTimeout(function(){URL.revokeObjectURL(url);},60000);
+    }).catch(function(){notice("That file could not be opened on this device.");render();});}
   else if(a==="dismiss-install"){state.installDismissed=true;save();render();}
   else if(a==="install"&&deferredInstall){
     deferredInstall["prompt"](); /* PWA beforeinstallprompt API, not a dialog */
@@ -723,39 +978,134 @@ document.addEventListener("input",function(e){
   if(e.target.id==="search"){ui.search=e.target.value;render(true);}
 });
 document.addEventListener("change",function(e){
-  if(e.target.id==="lead"){state.profile.reminderLeadDays=Number(e.target.value);save();
-    notice("Reminder lead time set to "+e.target.value+" days.");render();}
-  else if(e.target.id==="share-on"){state.profile.shareEnabled=e.target.checked;save();
-    notice(e.target.checked?"Share link is on — HR can view your profile.":"Share link is off — HR sees nothing.");render();}
-  else if(e.target.id==="share-exp"){state.profile.shareExpiresOn=e.target.value||null;save();
-    notice("Share link expiry saved.");render();}
+  var t=e.target;
+  if(t.id==="lead"){state.profile.reminderLeadDays=Number(t.value);save();
+    notice("Reminder lead time set to "+t.value+" days.");render();}
+  else if(t.id==="share-on"){state.profile.shareEnabled=t.checked;save();
+    notice(t.checked?"Sharing is on — the HR preview below is what they would see.":"Sharing is off — HR sees nothing.");render();}
+  else if(t.id==="share-exp"){state.profile.shareExpiresOn=t.value||null;save();
+    notice("Share expiry saved.");render();}
+  else if(t.classList&&t.classList.contains("share-toggle")){
+    var id=Number(t.getAttribute("data-id"));
+    state.certs.forEach(function(c){if(c.id===id)c.share=t.checked;});
+    save(); notice(t.checked?"Included in HR view.":"Removed from HR view."); render();}
+  else if(t.id==="p-avatar"&&t.files&&t.files[0]){
+    var file=t.files[0];
+    var reader=new FileReader();
+    reader.onload=function(){
+      var img=new Image();
+      img.onload=function(){
+        var size=256,canvas=document.createElement("canvas");
+        canvas.width=size;canvas.height=size;
+        var ctx=canvas.getContext("2d");
+        var scale=Math.max(size/img.width,size/img.height);
+        var w=img.width*scale,hgt=img.height*scale;
+        ctx.drawImage(img,(size-w)/2,(size-hgt)/2,w,hgt);
+        ui.pendingAvatar=canvas.toDataURL("image/jpeg",0.85);
+        render();
+      };
+      img.src=reader.result;
+    };
+    reader.readAsDataURL(file);}
+  else if(t.id==="import-file"&&t.files&&t.files[0]){
+    var impFile=t.files[0];
+    impFile.text().then(function(text){
+      var data=JSON.parse(text);
+      if(!data||!data.profile||!Array.isArray(data.certs))throw new Error("bad backup");
+      var restored=blankState();
+      restored.profile=Object.assign(blankState().profile,data.profile);
+      restored.profile.setupDone=true;
+      restored.certs=data.certs.map(function(c){
+        var copy=Object.assign({},c); copy.hasFile=false; copy.fileName=""; copy.fileSize=0;
+        if(copy.tier==="issuer")copy.tier="document";
+        return copy;});
+      restored.overrides=data.overrides||{};
+      restored.nextId=data.nextId||(restored.certs.length+1);
+      ui.pendingImport=restored;
+      ui.confirm={kind:"import",title:"Import this backup?",
+        body:"It will replace your current profile and "+state.certs.length+" certificate(s) with the backup's "+restored.certs.length+" certificate(s). Attached files on this device will no longer be linked.",
+        cta:"Import & replace"};
+      render();
+    }).catch(function(){
+      notice("That file does not look like a Certport backup.");render();});}
 });
 document.addEventListener("submit",function(e){
+  if(e.target.id==="profile-form"){
+    e.preventDefault();
+    function pv(id){return document.getElementById(id).value.trim();}
+    var name=pv("p-name"),headline=pv("p-headline");
+    if(!name){ui.profileError="Add your full name — as it appears on your certificates.";render();return;}
+    if(!headline){ui.profileError="Add your profession or course, e.g. Occupational Therapy student.";render();return;}
+    var wasSetup=state.profile.setupDone;
+    state.profile.displayName=name;
+    state.profile.headline=headline;
+    state.profile.organisation=pv("p-org");
+    state.profile.location=pv("p-location");
+    var goal=Number(pv("p-goal"));
+    state.profile.cpdGoalHours=isNaN(goal)?0:goal;
+    state.profile.reminderLeadDays=Number(document.getElementById("p-lead").value);
+    if(ui.pendingAvatar!==null){state.profile.avatar=ui.pendingAvatar;ui.pendingAvatar=null;}
+    state.profile.setupDone=true;
+    ui.profileError=""; save();
+    notice(wasSetup?"Profile saved.":"Welcome, "+name.split(" ")[0]+" — your "+BRAND.name+" is ready. Upload your first certificate below.");
+    ui.view="passport"; render(); window.scrollTo(0,0);
+    return;
+  }
   if(e.target.id!=="cert-form")return;
   e.preventDefault();
-  function v(id){return document.getElementById(id).value.trim();}
+  function v(id){var el=document.getElementById(id);return el?el.value.trim():"";}
   var title=v("f-title"),issuer=v("f-issuer"),issued=v("f-issued"),expires=v("f-expires"),hours=v("f-hours");
-  if(!title){ui.formError="Give the certificate a title.";render();return;}
+  var noExpiry=document.getElementById("f-noexpiry").checked;
+  var tier=v("f-tier"),docNote=v("f-docnote");
+  var fileInput=document.getElementById("f-file");
+  var file=fileInput&&fileInput.files?fileInput.files[0]:null;
+  var removeFileEl=document.getElementById("f-removefile");
+  var removeFile=!!(removeFileEl&&removeFileEl.checked);
+  if(!title){ui.formError="Give the certificate a name.";render();return;}
   if(!issuer){ui.formError="Who issued it? Add the issuing organisation.";render();return;}
-  if(issued&&expires&&expires<issued){ui.formError="The expiry date is before the issue date — check those dates.";render();return;}
+  if(issued&&expires&&!noExpiry&&expires<issued){ui.formError="The expiry date is before the issue date — check those dates.";render();return;}
+  if(tier==="document"&&!docNote){ui.formError="To mark this document-checked, note how you checked it (e.g. issuer link checked).";render();return;}
+  if(file&&file.size>MAX_FILE){
+    ui.formError="That file is "+fmtSize(file.size)+" — over the 15 MB limit. Try a smaller scan or photo (most certificate PDFs are under 2 MB).";
+    render();return;}
   var data={title:title,issuer:issuer,category:v("f-category"),
-    hours:hours===""?null:Number(hours),issuedOn:issued||null,expiresOn:expires||null,
-    issuerUrl:v("f-url"),tier:v("f-tier"),credentialId:v("f-cred"),
-    requirementKey:v("f-req"),notes:v("f-notes")};
+    hours:hours===""?null:Number(hours),issuedOn:issued||null,
+    expiresOn:noExpiry?null:(expires||null),
+    issuerUrl:v("f-url"),tier:tier,credentialId:v("f-cred"),
+    requirementKey:v("f-req"),notes:v("f-notes"),documentNote:tier==="document"?docNote:"",
+    share:document.getElementById("f-share").checked};
+  var certId;
   if(ui.editingId){
+    certId=ui.editingId;
     state.certs=state.certs.map(function(c){
-      if(c.id!==ui.editingId)return c;
-      var merged={};for(var k in c)merged[k]=c[k];for(var k2 in data)merged[k2]=data[k2];return merged;});
-    notice("Certificate updated.");
+      if(c.id!==certId)return c;
+      var merged=Object.assign({},c,data);
+      if(file){merged.hasFile=true;merged.fileName=file.name;merged.fileSize=file.size;}
+      else if(removeFile){merged.hasFile=false;merged.fileName="";merged.fileSize=0;}
+      return merged;});
   }else{
-    data.id=state.nextId++;data.fileHash=fakeHash(title+"|"+issuer+"|"+Date.now());
-    state.certs.push(data);notice("Added “"+title+"” to your wallet.");
+    certId=state.nextId++;
+    data.id=certId;
+    data.hasFile=!!file; data.fileName=file?file.name:""; data.fileSize=file?file.size:0;
+    state.certs.push(data);
   }
-  ui.formOpen=false;ui.editingId=null;ui.formError="";save();render();
+  function finish(msg){
+    ui.formOpen=false;ui.editingId=null;ui.formError="";save();notice(msg);render();
+  }
+  if(file){
+    filePut(certId,file).then(function(){
+      finish(ui.editingId?"Certificate and file updated.":"Added “"+title+"” with its file to your wallet.");
+    }).catch(function(){
+      finish("Saved “"+title+"”, but the file could not be stored on this device — your storage may be full. Try a smaller file.");
+    });
+  }else{
+    if(removeFile)fileDelete(certId).catch(function(){});
+    finish(ui.editingId?"Certificate updated.":"Added “"+title+"” to your wallet.");
+  }
 });
 document.addEventListener("keydown",function(e){
-  if(e.key==="Escape"&&(ui.selectedId||ui.formOpen)){
-    ui.selectedId=null;ui.formOpen=false;ui.editingId=null;render();}
+  if(e.key==="Escape"&&(ui.selectedId||ui.formOpen||ui.confirm)){
+    ui.selectedId=null;ui.formOpen=false;ui.editingId=null;ui.confirm=null;render();}
 });
 
 /* ---- PWA: install prompt + service worker ---- */
@@ -765,9 +1115,6 @@ window.addEventListener("appinstalled",function(){
   deferredInstall=null;isStandalone=true;state.installDismissed=true;save();render();});
 if("serviceWorker" in navigator){
   window.addEventListener("load",function(){
-    /* Served from assets/, so the worker's scope may be limited to that
-       folder on this host; failure is fine — install still works via the
-       manifest and Add to Home Screen. */
     navigator.serviceWorker.register("sw.js").catch(function(){});
   });
 }
