@@ -125,11 +125,20 @@ nav.tabs button[aria-pressed=true]{background:var(--accent-deep);color:#fff;box-
 .progress.light{background:var(--surface-alt)}
 .progress.light>div{background:var(--accent)}
 .avatar{width:3rem;height:3rem;flex:none;border-radius:999px;object-fit:cover;box-shadow:0 0 0 2px var(--gold-bg)}
+.updatebar{position:fixed;left:1rem;right:1rem;z-index:60;display:flex;align-items:center;gap:.75rem;
+  border-radius:1.25rem;padding:.8rem .8rem .8rem 1rem;background:var(--accent-deep);color:#fff;
+  bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 5.75rem);
+  box-shadow:0 20px 44px -16px rgba(7,51,46,.65);animation:sheet .34s cubic-bezier(.22,1,.36,1) both}
+.updatebar p{flex:1;margin:0;font-weight:700;line-height:1.35}
+.updatebar .refresh{flex:none;border:0;border-radius:999px;padding:.6rem 1.05rem;font-weight:800;background:#f0d48a;color:#07332e}
+.updatebar .dismiss{flex:none;border:0;border-radius:999px;width:2.25rem;height:2.25rem;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.14);color:#fff}
+@media(min-width:640px){.updatebar{left:auto;right:1.5rem;max-width:26rem;bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 1.5rem)}}
 @media (prefers-reduced-motion:reduce){.view,.sheet{animation:none}button{transition:none}button:active{transform:none}}
 </style>
 </head>
 <body>
 <main class="wrap" id="app"></main>
+<div id="update-root"></div>
 <div id="modal-root"></div>
 <noscript><p style="padding:2rem;text-align:center">Certport needs JavaScript turned on to show your certificate wallet.</p></noscript>
 <script>
@@ -140,6 +149,7 @@ nav.tabs button[aria-pressed=true]{background:var(--accent-deep);color:#fff;box-
    files in IndexedDB). Nothing is uploaded to a server. The demo data is
    kept completely separate and is never saved into your real wallet. */
 var BRAND = { name: "Certport", tagline: "Your allied-health certificate passport" };
+var APP_VERSION = "v2.1";
 var STORE_KEY = "certport-real-v1";
 var OLD_KEYS = ["certport-prototype-v1","credport-prototype-v1","credio-prototype-v1","certpass-prototype-v1"];
 var MAX_FILE = 15 * 1024 * 1024;
@@ -231,7 +241,7 @@ function save(){ if(isDemo) return; try{ localStorage.setItem(STORE_KEY, JSON.st
 
 var ui={view:"passport",roleId:"placement",search:"",cat:"All",tier:"All",notice:"",
   selectedId:null,editingId:null,formOpen:false,formError:"",formReq:"",
-  confirm:null,pendingImport:null,pendingAvatar:null,profileError:""};
+  confirm:null,pendingImport:null,pendingAvatar:null,profileError:"",updateMsg:""};
 var deferredInstall=null, isStandalone=false;
 try{ isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true; }catch(e){}
 var isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent||"");
@@ -263,6 +273,9 @@ function fileClearAll(){ return idbOp("readwrite", function(s){ return s.clear()
 /* ---- helpers ---- */
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function safeAvatar(v){return (typeof v==="string"&&/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(v))?v:"";}
+function safeHttpUrl(v){try{var u=new URL(String(v||""));
+  return (u.protocol==="http:"||u.protocol==="https:")?u.href:"";}catch(e){return "";}}
 function parseDate(v){if(!v)return null;var d=new Date(v+"T00:00:00");return isNaN(d.getTime())?null:d;}
 function fmtDate(v){var d=parseDate(v);if(!d)return "No expiry";
   return d.toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"});}
@@ -348,7 +361,7 @@ function ring(done,total){var r=52,circ=2*Math.PI*r,pct=total?done/total:0;
    +'<span style="margin-top:.25rem;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;opacity:.85">current</span></div></div>';}
 function avatarHtml(size){
   var p=state.profile;
-  if(p.avatar) return '<img class="avatar" src="'+p.avatar+'" alt="Your profile photo" style="width:'+size+';height:'+size+'">';
+  if(safeAvatar(p.avatar)) return '<img class="avatar" src="'+esc(safeAvatar(p.avatar))+'" alt="Your profile photo" style="width:'+size+';height:'+size+'">';
   var initials=(p.displayName||"?").split(" ").filter(Boolean).map(function(w){return w[0];}).join("").slice(0,2).toUpperCase()||"?";
   return '<span class="disp" style="display:flex;align-items:center;justify-content:center;width:'+size+';height:'+size+';flex:none;border-radius:999px;background:var(--accent-deep);color:#f0d48a;font-weight:800;box-shadow:0 0 0 2px var(--gold-bg)">'+esc(initials)+'</span>';
 }
@@ -365,10 +378,10 @@ function profileFields(p, setup){
     return '<div class="field"><label for="'+id+'">'+label+'</label>'+inner
       +(hint?'<p class="tiny dim" style="margin:.3rem 0 0">'+hint+'</p>':"")+'</div>';}
   function input(id,val,extra){return '<input id="'+id+'" value="'+esc(val==null?"":val)+'" '+(extra||"")+'>';}
-  var avatarPreview = ui.pendingAvatar!==null ? ui.pendingAvatar : p.avatar;
+  var avatarPreview = safeAvatar(ui.pendingAvatar!==null ? ui.pendingAvatar : p.avatar);
   return '<div style="display:flex;align-items:center;gap:1rem">'
    +(avatarPreview
-      ? '<img class="avatar" src="'+avatarPreview+'" alt="Profile photo preview" style="width:4rem;height:4rem">'
+      ? '<img class="avatar" src="'+esc(avatarPreview)+'" alt="Profile photo preview" style="width:4rem;height:4rem">'
       : '<span class="tile" style="width:4rem;height:4rem;border-radius:999px">'+I.user+'</span>')
    +'<div class="field" style="flex:1"><label for="p-avatar">Profile photo (optional)</label>'
    +'<input id="p-avatar" type="file" accept="image/*"></div></div>'
@@ -406,7 +419,7 @@ function setupView(){
   }
   h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.25rem 1.5rem">'+privacyNote()+'</div>'
    +'<p style="text-align:center;margin:1.25rem 0 0"><button type="button" class="linkbtn" data-action="demo">Just looking? View the demo instead</button></p>'
-   +'<p class="tiny dim" style="text-align:center;margin:.75rem 0 0">'+esc(BRAND.name)+' is a working name, pending trademark and domain clearance.</p></div>';
+   +'<p class="tiny dim" style="text-align:center;margin:.75rem 0 0">'+esc(BRAND.name)+' '+APP_VERSION+' · working name, pending trademark and domain clearance.</p></div>';
   return h;
 }
 
@@ -697,7 +710,8 @@ function profileView(){
      +'<div class="card" style="border-radius:1.75rem;padding:2rem;text-align:center">'
      +'<h1 style="margin:0;font-size:1.25rem;font-weight:800">This is the demo profile</h1>'
      +'<p class="dim" style="margin:.5rem auto 0;max-width:24rem">Exit the demo to create or edit your own profile. Demo changes are never saved.</p>'
-     +'<button type="button" class="btn btn-accent" data-action="exit-demo" style="margin-top:1rem">Exit demo</button></div></section>';
+     +'<button type="button" class="btn btn-accent" data-action="exit-demo" style="margin-top:1rem">Exit demo</button>'
+     +'<p class="tiny dim" style="margin:1rem 0 0">'+esc(BRAND.name)+' '+APP_VERSION+'</p></div></section>';
   }
   var h='<section class="view" aria-label="Profile and settings" style="margin:1.5rem auto 0;max-width:40rem">'
    +'<h1 style="margin:0;font-size:1.5rem;font-weight:800">Your profile</h1>'
@@ -715,12 +729,19 @@ function profileView(){
    +'<input id="import-file" type="file" accept="application/json,.json" style="display:none"></label></div>'
    +'<div style="margin-top:1.25rem;border-top:1px solid var(--border);padding-top:1rem">'+privacyNote()+'</div></div>'
    +'<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
+   +'<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">'
+   +'<div><h2 style="margin:0;font-size:1.125rem;font-weight:800">App updates</h2>'
+   +'<p class="small dim" style="margin:.4rem 0 0">You are on <strong>'+esc(BRAND.name)+' '+APP_VERSION+'</strong>. Updates keep your profile and certificates on this device — nothing is wiped.</p></div>'
+   +'<button type="button" class="btn btn-ghost" data-action="check-update">Check for updates</button></div>'
+   +(ui.updateMsg?'<p role="status" class="small" style="margin:.85rem 0 0;border-radius:.75rem;background:var(--accent-soft);color:var(--accent);padding:.55rem .75rem;font-weight:700">'+esc(ui.updateMsg)+'</p>':"")
+   +'</div>'
+   +'<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
    +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Demo &amp; danger zone</h2>'
    +'<p class="small dim" style="margin:.4rem 0 0">The demo uses example data, kept completely separate from your wallet.</p>'
    +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
    +'<button type="button" class="btn btn-ghost" data-action="demo">View demo</button>'
    +'<button type="button" class="btn btn-danger" data-action="erase">'+I.trash+' Erase everything &amp; start over</button></div></div>'
-   +'<p class="tiny dim" style="margin:1rem 0 0;text-align:center">'+esc(BRAND.name)+' is a working name, pending trademark and domain clearance.</p></section>';
+   +'<p class="tiny dim" style="margin:1rem 0 0;text-align:center">'+esc(BRAND.name)+' '+APP_VERSION+' · working name, pending trademark and domain clearance.</p></section>';
   return h;
 }
 
@@ -775,7 +796,7 @@ function detailModal(c){
        +(s.ok?I.check:I.clock)+'</span><span><span style="display:block;font-weight:700">'+s.title+'</span>'
        +'<span class="small dim" style="display:block">'+esc(s.body)+'</span></span></li>';}).join("")
    +'</ul>'
-   +(c.issuerUrl?'<p style="margin:1rem 0 0"><a href="'+esc(c.issuerUrl)+'" target="_blank" rel="noreferrer" '
+   +(safeHttpUrl(c.issuerUrl)?'<p style="margin:1rem 0 0"><a href="'+esc(safeHttpUrl(c.issuerUrl))+'" target="_blank" rel="noreferrer" '
       +'style="display:inline-flex;align-items:center;gap:.4rem;font-weight:700;text-underline-offset:4px">Issuer website / verification link '+I.ext+'</a></p>':"");
   if(!isDemo){
     h+='<label class="checkrow small" style="margin-top:1rem"><input type="checkbox" class="share-toggle" data-id="'+c.id+'" '+(c.share!==false?"checked":"")+'> Include in HR view</label>'
@@ -968,6 +989,9 @@ document.addEventListener("click",function(e){
       setTimeout(function(){URL.revokeObjectURL(url);},60000);
     }).catch(function(){notice("That file could not be opened on this device.");render();});}
   else if(a==="dismiss-install"){state.installDismissed=true;save();render();}
+  else if(a==="apply-update"){applyUpdate();}
+  else if(a==="dismiss-update"){updateDismissed=true;hideUpdatePrompt();}
+  else if(a==="check-update"){checkForUpdate(true);}
   else if(a==="install"&&deferredInstall){
     deferredInstall["prompt"](); /* PWA beforeinstallprompt API, not a dialog */
     deferredInstall.userChoice.then(function(choice){
@@ -1113,9 +1137,83 @@ window.addEventListener("beforeinstallprompt",function(e){
   e.preventDefault();deferredInstall=e;render();});
 window.addEventListener("appinstalled",function(){
   deferredInstall=null;isStandalone=true;state.installDismissed=true;save();render();});
+/* Update delivery: a new service worker never wipes on-device data
+   (localStorage profile + IndexedDB files are untouched by cache updates).
+   When a waiting worker is detected we prompt; tapping Refresh activates
+   it and reloads once onto the new shell. */
+var swRegistration=null, waitingWorker=null, updateRequested=false, updateDismissed=false;
+var hadController=("serviceWorker" in navigator)&&!!navigator.serviceWorker.controller;
+function showUpdatePrompt(worker){
+  if(worker)waitingWorker=worker;
+  if(updateDismissed)return;
+  var root=document.getElementById("update-root");
+  if(!root||root.innerHTML)return;
+  root.innerHTML='<div class="updatebar" role="status">'
+   +'<p class="small">A new version of '+esc(BRAND.name)+' is available.</p>'
+   +'<button type="button" class="refresh" data-action="apply-update">Refresh</button>'
+   +'<button type="button" class="dismiss" data-action="dismiss-update" aria-label="Dismiss update prompt">'+I.x+'</button></div>';
+}
+function hideUpdatePrompt(){
+  var root=document.getElementById("update-root");
+  if(root)root.innerHTML="";
+}
+function applyUpdate(){
+  updateRequested=true;
+  hideUpdatePrompt();
+  if(waitingWorker){
+    try{waitingWorker.postMessage({type:"SKIP_WAITING"});}catch(e){}
+    /* controllerchange reloads; fall back if it never fires */
+    setTimeout(function(){window.location.reload();},1200);
+  }else{
+    window.location.reload();
+  }
+}
+function watchWorker(worker){
+  if(!worker)return;
+  worker.addEventListener("statechange",function(){
+    if(worker.state==="installed"&&navigator.serviceWorker.controller){
+      showUpdatePrompt(worker);
+    }
+  });
+}
+function checkForUpdate(manual){
+  if(manual)updateDismissed=false;
+  if(!swRegistration){
+    if(manual){ui.updateMsg="You're on "+BRAND.name+" "+APP_VERSION+". Close and reopen the app to pick up new versions.";render();}
+    return;
+  }
+  if(manual){ui.updateMsg="Checking for updates…";render();}
+  swRegistration.update().then(function(){
+    if(swRegistration.waiting){
+      if(manual){ui.updateMsg="A new version is ready — tap Refresh below.";render();}
+      showUpdatePrompt(swRegistration.waiting);return;
+    }
+    if(manual){ui.updateMsg="You're on the latest version ("+BRAND.name+" "+APP_VERSION+").";render();}
+  }).catch(function(){
+    if(manual){ui.updateMsg="Couldn't check for updates just now — check your connection and try again.";render();}
+  });
+}
 if("serviceWorker" in navigator){
+  navigator.serviceWorker.addEventListener("controllerchange",function(){
+    if(updateRequested||hadController){
+      if(updateRequested){updateRequested=false;window.location.reload();}
+    }
+    hadController=true;
+  });
   window.addEventListener("load",function(){
-    navigator.serviceWorker.register("sw.js").catch(function(){});
+    navigator.serviceWorker.register("sw.js").then(function(reg){
+      swRegistration=reg;
+      if(reg.waiting&&navigator.serviceWorker.controller)showUpdatePrompt(reg.waiting);
+      reg.addEventListener("updatefound",function(){watchWorker(reg.installing);});
+      return reg.update();
+    }).then(function(){
+      if(swRegistration&&swRegistration.waiting&&navigator.serviceWorker.controller){
+        showUpdatePrompt(swRegistration.waiting);
+      }
+    }).catch(function(){});
+  });
+  document.addEventListener("visibilitychange",function(){
+    if(document.visibilityState==="visible")checkForUpdate(false);
   });
 }
 render();
