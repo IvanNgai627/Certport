@@ -1,0 +1,25 @@
+{
+  "name": "Certport \u2014 Your verified allied-health passport",
+  "short_name": "Certport",
+  "description": "Prototype certificate wallet for allied-health students and workers.",
+  "lang": "en-AU",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f2ee",
+  "theme_color": "#07332e",
+  "categories": [
+    "health",
+    "productivity",
+    "education"
+  ],
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
