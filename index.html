@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <title>Certport — Your allied-health certificate passport</title>
-<meta name="description" content="Certport: keep every certificate safe in one place. Find it again years later, track expiry dates, and show HR your experience with proof. Everything stays on your device in this version." />
+<meta name="description" content="Certport: keep every certificate safe in one place. Find it again years later, track expiry dates, and show HR your experience with proof. Use it on this device only, or create an account to sync across devices." />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#07332e" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -162,6 +162,7 @@ nav.tabs button[aria-pressed=true]{background:var(--accent-deep);color:#fff;box-
 <div id="update-root"></div>
 <div id="modal-root"></div>
 <noscript><p style="padding:2rem;text-align:center">Certport needs JavaScript turned on to show your certificate wallet.</p></noscript>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js"></script>
 <script>
 /* qrcode-generator 1.4.4 by Kazuhiko Arase (MIT) — bundled so profile QR codes
    are generated on-device; personal data is never sent to a QR service. */
@@ -192,7 +193,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    files in IndexedDB). Nothing is uploaded to a server. The demo data is
    kept completely separate and is never saved into your real wallet. */
 var BRAND = { name: "Certport", tagline: "Your allied-health certificate passport" };
-var APP_VERSION = "v2.5";
+var APP_VERSION = "v3.0";
 var STORE_KEY = "certport-real-v1";
 var OLD_KEYS = ["certport-prototype-v1","credport-prototype-v1","credio-prototype-v1","certpass-prototype-v1"];
 var MAX_FILE = 15 * 1024 * 1024;
@@ -384,7 +385,8 @@ function demoState(){
     installDismissed:true };
 }
 function blankState(){
-  return { certs:[], nextId:1, overrides:{},
+  return { certs:[], nextId:1, overrides:{}, accountId:"",
+    sync:{profileDirty:false,pendingDeletes:[],migrationDismissedFor:""},
     profile:{setupDone:false,displayName:"",headline:"",organisation:"",location:"",avatar:"",
       reminderLeadDays:60,shareEnabled:true,shareExpiresOn:null},
     installDismissed:false };
@@ -415,7 +417,11 @@ function sanitizeCerts(list){
       documentNote:String(c.documentNote||""),share:c.share!==false,
       fileName:String(c.fileName||""),
       fileSize:isFinite(Number(c.fileSize))?Number(c.fileSize):0,
-      hasFile:!!c.hasFile};
+      hasFile:!!c.hasFile||!!c.filePath,
+      noExpiry:!!c.noExpiry,
+      remoteId:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(c.remoteId||""))?String(c.remoteId):"",
+      filePath:String(c.filePath||""),fileType:String(c.fileType||""),
+      fileKey:String(c.fileKey||""),dirty:!!c.dirty};
   });
 }
 
@@ -434,6 +440,9 @@ try{
   }
 }catch(e){ realState = blankState(); }
 if(!realState.overrides) realState.overrides = {};
+if(!realState.accountId) realState.accountId = "";
+if(!realState.sync||typeof realState.sync!=="object") realState.sync = blankState().sync;
+if(!Array.isArray(realState.sync.pendingDeletes)) realState.sync.pendingDeletes = [];
 if(realState.profile) delete realState.profile.cpdGoalHours;
 var state = realState, isDemo = false;
 function save(){ if(isDemo) return; try{ localStorage.setItem(STORE_KEY, JSON.stringify(realState)); }catch(e){} }
@@ -442,6 +451,8 @@ var ui={view:"passport",roleId:"job-ready",search:"",cat:"All",tier:"All",notice
   selectedId:null,editingId:null,formOpen:false,formError:"",formReq:"",
   confirm:null,pendingImport:null,pendingImportFiles:null,pendingAvatar:null,profileError:"",updateMsg:"",
   importError:"",importBusy:false,
+  setupMode:"login",authMode:"login",authMsg:"",authError:"",authBusy:false,authEmail:"",
+  needConfirmResend:false,recovery:false,migrationOffer:false,localOnly:null,
   fileView:null,qrLarge:false,qrMsg:"",inspected:null,inspectError:"",inspectPaste:"",scanning:false};
 var deferredInstall=null, isStandalone=false;
 try{ isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true; }catch(e){}
@@ -471,9 +482,14 @@ function mimeFor(name,type){
   var ext=String(name||"").split(".").pop().toLowerCase();
   return ext==="pdf"?"application/pdf":ext==="png"?"image/png":ext==="heic"?"image/heic":
     ext==="heif"?"image/heif":ext==="webp"?"image/webp":"image/jpeg";}
-function filePut(id, file){ return idbOp("readwrite", function(s){ return s.put({blob:file,name:file.name,type:mimeFor(file.name,file.type),size:file.size}, String(id)); }); }
-function fileGet(id){ return idbOp("readonly", function(s){ return s.get(String(id)); }); }
-function fileDelete(id){ return idbOp("readwrite", function(s){ return s.delete(String(id)); }); }
+/* Files are keyed by cert.fileKey when present (account certificates use
+   "remote:<uuid>" so they can never overwrite a device-only file that
+   happens to share a numeric id); device certificates keep the legacy
+   numeric-id key their files were first stored under. */
+function fileKeyFor(x){ return (x&&typeof x==="object") ? (x.fileKey||String(x.id)) : String(x); }
+function filePut(certOrId, file){ return idbOp("readwrite", function(s){ return s.put({blob:file,name:file.name,type:mimeFor(file.name,file.type),size:file.size}, fileKeyFor(certOrId)); }); }
+function fileGet(certOrId){ return idbOp("readonly", function(s){ return s.get(fileKeyFor(certOrId)); }); }
+function fileDelete(certOrId){ return idbOp("readwrite", function(s){ return s.delete(fileKeyFor(certOrId)); }); }
 function fileClearAll(){ return idbOp("readwrite", function(s){ return s.clear(); }); }
 
 /* ---- helpers ---- */
@@ -577,10 +593,14 @@ function avatarHtml(size){
   return '<span class="disp" style="display:flex;align-items:center;justify-content:center;width:'+size+';height:'+size+';flex:none;border-radius:999px;background:var(--accent-deep);color:#f0d48a;font-weight:800;box-shadow:0 0 0 2px var(--gold-bg)">'+esc(initials)+'</span>';
 }
 function privacyNote(){
+  var signedIn=(typeof auth!=="undefined"&&auth.user);
   return '<p class="small" style="display:flex;gap:.5rem;align-items:flex-start;margin:0">'
    +'<span style="color:var(--accent);display:flex;margin-top:.1rem;flex:none">'+I.lock+'</span>'
-   +'<span><strong>Private by design:</strong> your profile, certificates and uploaded files stay on this device only. '
-   +'Nothing is sent to a server in this version — so export a full backup (files included) from your Profile and keep it somewhere private.</span></p>';
+   +'<span><strong>Private by design:</strong> '
+   +(signedIn
+      ?'you are signed in, so your profile, certificates and files sync to your private account storage — only your account can read them, and HR still only sees what you tick. A copy stays on this device so Certport opens offline.'
+      :'on this device only, your profile, certificates and uploaded files never leave your phone. Create an account (Profile tab) to sync them privately across devices — or export a full backup (files included) and keep it somewhere private.')
+   +'</span></p>';
 }
 
 /* ---- first-run: migration choice + profile setup ---- */
@@ -606,15 +626,51 @@ function profileFields(p, setup){
       return '<option value="'+d+'"'+(d===p.reminderLeadDays?" selected":"")+'>'+d+' days before</option>';}).join("")+'</select>',
       "How early Certport flags a certificate that is about to expire.");
 }
+function setupAccountHtml(){
+  var h='<section class="card" aria-label="Log in or create an account" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem">';
+  if(auth.status==="checking"){
+    return h+'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Your account</h2>'
+     +'<p class="small dim" style="margin:.5rem 0 0">Checking your account…</p></section>';
+  }
+  if(auth.user){
+    return h+'<h2 style="margin:0;font-size:1.125rem;font-weight:800">You are signed in</h2>'
+     +'<p class="small dim" style="margin:.4rem 0 0">Signed in as <strong>'+esc(auth.user.email||"")+'</strong>. '
+     +'Create your profile below and it syncs to your account — or import a backup first if you have one.</p>'
+     +'<button type="button" class="btn btn-ghost" data-action="logout" style="margin-top:1rem">Log out</button></section>';
+  }
+  if(auth.status==="unavailable"||!auth.client){
+    return h+'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Accounts unavailable right now</h2>'
+     +'<p class="small dim" style="margin:.4rem 0 0">The sign-in service could not load — check your connection and reopen Certport to log in. '
+     +'You can still continue on this device only below; nothing is lost.</p></section>';
+  }
+  var modes=[["login","Log in"],["signup","Create account"],["local","This device only"]];
+  h+='<h2 style="margin:0;font-size:1.125rem;font-weight:800">Start with your account</h2>'
+   +'<p class="small dim" style="margin:.4rem 0 1rem">An account syncs your profile, certificates and files across devices — change phone or re-add the app and everything comes back by logging in.</p>'
+   +'<div role="group" aria-label="How to start" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.4rem;margin-bottom:1rem">'
+   +modes.map(function(m){
+      var on=ui.setupMode===m[0]||(ui.setupMode==="forgot"&&m[0]==="login");
+      return '<button type="button" data-action="setup-mode" data-mode="'+m[0]+'" aria-pressed="'+on+'" '
+       +'style="border:0;border-radius:999px;padding:.55rem .3rem;font-size:.8125rem;font-weight:700;'
+       +(on?'background:var(--accent-deep);color:#fff':'background:var(--surface-alt);color:var(--dim)')+'">'+m[1]+'</button>';}).join("")
+   +'</div>';
+  if(ui.setupMode==="local"){
+    h+='<p class="small" style="margin:0">No account, no problem — your profile, certificates and files stay on this device only and Certport works fully offline. '
+     +'You can create an account later from the Profile tab and upload everything then. Create your profile below to begin.</p>';
+  }else{
+    h+=authFormHtml("setup",ui.setupMode);
+  }
+  return h+'</section>';
+}
 function setupView(){
   var h='<div class="view" style="max-width:34rem;margin:0 auto">';
   h+='<div style="text-align:center;padding:1.5rem 0 .5rem">'
    +'<span style="display:inline-flex;align-items:center;justify-content:center;width:3.5rem;height:3.5rem;border-radius:1.1rem;background:var(--accent-deep);color:#f0d48a">'+I.shield+'</span>'
    +'<h1 style="margin:.9rem 0 0;font-size:1.875rem;font-weight:800">Welcome to '+esc(BRAND.name)+'</h1>'
    +'<p class="dim" style="margin:.4rem auto 0;max-width:26rem">Keep every certificate safe in one place — upload them one by one, find them again years later (“oh, I have done this already!”), and show HR your experience with proof.</p></div>';
-  /* Returning users first: after deleting/re-adding the app or moving
-     phones, restore from a backup instead of recreating a profile. */
-  h+='<section class="card" aria-label="Import your backup" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem;background:var(--accent-soft)">'
+  h+=setupAccountHtml();
+  /* Returning users: after deleting/re-adding the app or moving phones,
+     restore from a backup instead of recreating a profile. */
+  h+='<section class="card" aria-label="Import your backup" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem;background:var(--accent-soft)">'
    +'<div style="display:flex;gap:.9rem;align-items:flex-start">'
    +'<span class="tile" style="background:var(--surface)" aria-hidden="true">'+I.upload.replace('width="13" height="13"','width="20" height="20"')+'</span>'
    +'<div style="flex:1;min-width:0"><h2 style="margin:0;font-size:1.125rem;font-weight:800">Already have '+esc(BRAND.name)+'?</h2>'
@@ -628,9 +684,13 @@ function setupView(){
    +'</section>'
    +'<div aria-hidden="true" style="display:flex;align-items:center;gap:.75rem;margin:1.5rem 0 0">'
    +'<span style="flex:1;border-top:1px solid var(--border)"></span>'
-   +'<span class="tiny dim" style="font-weight:700">New to '+esc(BRAND.name)+'?</span>'
+   +'<span class="tiny dim" style="font-weight:700">'+(ui.setupMode==="local"||auth.user?"Create your profile":"New to "+esc(BRAND.name)+"?")+'</span>'
    +'<span style="flex:1;border-top:1px solid var(--border)"></span></div>';
-  if(uiOldCerts){
+  var showProfileForm=(ui.setupMode==="local"||!!auth.user||auth.status==="unavailable");
+  if(!showProfileForm){
+    /* Log in / create account above is the way in; the device-only
+       profile form appears when that choice is tapped. */
+  }else if(uiOldCerts){
     h+='<section class="card" aria-label="Existing entries found" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
      +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">We found '+uiOldCerts.length+' entries from the prototype</h2>'
      +'<p class="small dim" style="margin:.5rem 0 0">Those were example certificates. Start fresh with an empty wallet (recommended), or keep them as self-uploaded entries you can edit or delete.</p>'
@@ -687,12 +747,13 @@ function header(){
    +'<header style="margin-top:1.25rem;display:flex;align-items:center;gap:.75rem">'
    +avatarHtml("3rem")
    +'<div style="flex:1;min-width:0"><p class="disp" style="margin:0;font-size:1.125rem;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.displayName||"Certport Inspector")+'</p>'
-   +'<p class="small dim" style="margin:0;line-height:1.35">'+esc(sub)+'</p></div></header>'
+   +'<p class="small dim" style="margin:0;line-height:1.35">'+esc(sub)+'</p>'+syncPillHtml()+'</div></header>'
    +'<nav class="tabs" aria-label="'+esc(BRAND.name)+' views">'
    +[["passport","My Certport",I.wallet],["checklists","Checklists",I.list],["hr","HR view",I.building],["inspector","Inspector",I.scan],["profile","Profile",I.user]].map(function(t){
       return '<button type="button" data-action="view" data-view="'+t[0]+'" aria-pressed="'+(ui.view===t[0])+'">'+t[2]+t[1]+'</button>';}).join("")
    +'</nav>'
-   +(ui.notice?'<p role="status" class="small" style="margin:1rem 0 0;border-radius:1rem;background:var(--accent-soft);color:var(--accent);padding:.75rem 1rem;font-weight:700">'+esc(ui.notice)+'</p>':"");
+   +(ui.notice?'<p role="status" class="small" style="margin:1rem 0 0;border-radius:1rem;background:var(--accent-soft);color:var(--accent);padding:.75rem 1rem;font-weight:700">'+esc(ui.notice)+'</p>':"")
+   +migrationBannerHtml();
   return h;
 }
 
@@ -736,7 +797,9 @@ function passportView(){
        +'<p class="disp" style="margin:0;font-size:1.25rem;font-weight:700">'+s2[0]+'</p>'
        +'<p style="margin:0;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#a7f3d0">'+s2[1]+'</p></div>';}).join("")
    +'</div><p style="margin:0;padding:.85rem 1.25rem 1.25rem;font-size:.8125rem;color:#d1fae5">'
-   +'Changing phones or moving house? Export a full backup from your Profile — files included — so everything travels with you.</p></section>';
+   +((typeof auth!=="undefined"&&auth.user)
+      ?'Signed in and syncing to your account — change phone or re-add the app and everything comes back by logging in.</p></section>'
+      :'Changing phones or moving house? Create an account in Profile to sync everything, or export a full backup — files included — so it travels with you.</p></section>');
   /* reminders */
   h+='<section aria-label="Expiry reminders" style="margin-top:2.25rem">'
    +'<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem">'
@@ -859,7 +922,7 @@ function checklistsView(){
   return h;
 }
 
-/* ---- HR view (preview/export only in this version) ---- */
+/* ---- HR view (preview + QR summary; HR download-all coming next) ---- */
 function hrView(){
   var p=state.profile;
   var jobReady=readiness(ROLES[0]);
@@ -869,7 +932,7 @@ function hrView(){
   var h='<section class="view" aria-label="HR share view" style="margin:1.5rem auto 0;max-width:48rem">'
    +'<div class="small" style="display:flex;align-items:flex-start;gap:.5rem;border-radius:1rem;background:var(--accent-soft);color:var(--accent);padding:.6rem .85rem">'
    +'<span style="margin-top:.1rem;display:flex;flex:none">'+I.building+'</span>'
-   +'<p style="margin:0">This is a <strong>preview</strong> of what HR or an employer would see — your experience, with proof. In this version your files stay on your device — there is no live public profile yet. Use Export to send a copy of your profile details.</p></div>';
+   +'<p style="margin:0">This is a <strong>preview</strong> of what HR or an employer would see — your experience, with proof. There is no live public profile yet, and your files are never shared from here. Use your profile QR to share this summary, or Export to send a copy of your profile details. HR download-all with your permission popup is coming next.</p></div>';
   if(!isDemo){
     h+='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
      +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">You control what HR sees</h2>'
@@ -930,7 +993,7 @@ function hrView(){
      +'</ul>';
   }
   h+='<p class="small dim" style="margin-top:1rem">Self-uploaded items are labelled honestly and have not been checked. '
-   +'Certificate files themselves stay on the holder\'s device in this version.</p></section>';
+   +'Certificate files themselves are not shared from this preview.</p></section>';
   return h;
 }
 
@@ -987,7 +1050,7 @@ function hrConsentNote(){
    +'<p style="margin:0"><strong>How HR view sharing works</strong></p>'
    +'<p style="margin:.4rem 0 0"><strong>Ticked</strong> (“Include in HR view”): the certificate appears in your HR profile and in your profile QR summary. HR — or anyone who scans your QR — sees its name, issuer, category, hours, issue/expiry dates, what it counts towards, and its verification status and link.</p>'
    +'<p style="margin:.4rem 0 0"><strong>Unticked:</strong> it is hidden from HR and from your QR, but stays safely in your own wallet. You always see everything in My Certport; HR only sees what you tick.</p>'
-   +'<p style="margin:.4rem 0 0">Ticking never sends your actual certificate files. Sharing files with HR, with a permission popup on your phone, arrives with accounts.</p></div>';
+   +'<p style="margin:.4rem 0 0">Ticking never sends your actual certificate files. HR download-all, with a permission popup on your phone before anything is shared, is coming next.</p></div>';
 }
 function qrModal(){
   var info=sharePayloadInfo(),p=state.profile;
@@ -997,7 +1060,7 @@ function qrModal(){
    +'<p class="dim" style="margin:.15rem 0 0">'+esc(p.displayName)+' · '+esc(p.headline)+'</p></div>'
    +'<button type="button" data-action="close-qr" aria-label="Close QR code" style="flex:none;border:0;background:var(--surface-alt);border-radius:999px;width:2.5rem;height:2.5rem;display:flex;align-items:center;justify-content:center;color:var(--text)">'+I.x+'</button></div>'
    +'<div style="margin-top:1.1rem"><span class="qr-big">'+qrSvg(info.link,320)+'</span></div>'
-   +'<p class="small dim" style="margin:1rem auto 0;max-width:26rem">Anyone who scans this sees your shared certificate summary. Files are only shared with your permission (coming with accounts).</p>'
+   +'<p class="small dim" style="margin:1rem auto 0;max-width:26rem">Anyone who scans this sees your shared certificate summary. Your files are never in the QR — HR download-all with your permission popup is coming next.</p>'
    +(p.shareEnabled
       ?'<p class="small" style="margin:.6rem 0 0;font-weight:700">'+info.included+' shared certificate'+(info.included===1?"":"s")+' in this QR'
         +(info.omitted?' · '+info.omitted+' more shared certificate'+(info.omitted===1?"":"s")+' did not fit in a QR code, so the most recent are shown':"")+'.</p>'
@@ -1089,8 +1152,8 @@ function inspectedHtml(d){
      +'</ul>';
   }
   h+='<div class="card" style="margin-top:1rem;border-radius:1.5rem;padding:1.25rem">'
-   +'<p class="small" style="margin:0"><strong>Summary only — no files.</strong> Certificate files stay on the owner\'s device. '
-   +'HR download-all, with a permission popup on the owner\'s phone, arrives with accounts (Phase 2). '
+   +'<p class="small" style="margin:0"><strong>Summary only — no files.</strong> Certificate files stay with the owner. '
+   +'HR download-all, with a permission popup on the owner\'s phone, is coming next. '
    +'Verification labels are shown exactly as recorded: self-uploaded items have not been checked.</p>'
    +'<button type="button" class="btn btn-ghost" data-action="inspect-clear" style="margin-top:1rem">Clear and scan someone else</button></div>';
   return h;
@@ -1217,7 +1280,7 @@ function fileViewerModal(){
   return '<div class="overlay" data-action="close-file-overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="'+esc(f.name)+'" style="max-width:42rem">'
    +'<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem"><div style="min-width:0">'
    +'<h2 style="margin:0;font-size:1.125rem;font-weight:800;line-height:1.3;word-break:break-word">'+esc(f.name)+'</h2>'
-   +'<p class="small dim" style="margin:.15rem 0 0">Stored on this device only'+(f.size?' · '+fmtSize(f.size):"")+'</p></div>'
+   +'<p class="small dim" style="margin:.15rem 0 0">'+esc(f.source||"Stored on this device")+(f.size?' · '+fmtSize(f.size):"")+'</p></div>'
    +'<button type="button" data-action="close-file" aria-label="Close document viewer" style="flex:none;border:0;background:var(--surface-alt);border-radius:999px;width:2.5rem;height:2.5rem;display:flex;align-items:center;justify-content:center;color:var(--text)">'+I.x+'</button></div>'
    +'<div style="margin-top:1rem">'+body+'</div>'
    +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
@@ -1256,6 +1319,7 @@ function profileView(){
    +'<div style="display:grid;gap:1rem">'+profileFields(state.profile,false)+'</div>'
    +(ui.profileError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.5rem .75rem;font-weight:700">'+esc(ui.profileError)+'</p>':"")
    +'<button type="submit" class="btn btn-accent" style="margin-top:1.25rem;width:100%;padding:.8rem 1.25rem">Save profile</button></form>'
+   +accountCardHtml()
    +'<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
    +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Backup &amp; restore</h2>'
    +'<p class="small dim" style="margin:.4rem 0 0">Export downloads one full backup file with your profile, certificate details <strong>and the certificate files themselves</strong> — so it can restore everything on a new phone. That file contains your actual certificates, so keep it somewhere private. Import restores from a backup, replacing what is here now.</p>'
@@ -1317,7 +1381,7 @@ function detailModal(c){
     h+='<div style="margin-top:1rem;border-radius:1rem;background:var(--surface-alt);padding:.9rem">'
      +'<p class="small" style="margin:0;display:flex;align-items:center;gap:.45rem;font-weight:700">'+I.file+' '+esc(c.fileName||"Certificate file")
      +(c.fileSize?' <span class="dim">· '+fmtSize(c.fileSize)+'</span>':"")+'</p>'
-     +'<p class="tiny dim" style="margin:.3rem 0 0">Stored on this device only.</p>'
+     +'<p class="tiny dim" style="margin:.3rem 0 0">'+(c.filePath?'Backed up in your private account storage.':(typeof auth!=="undefined"&&auth.user)?'On this device — uploads to your account when sync runs.':'Stored on this device only.')+'</p>'
      +'<div style="margin-top:.7rem;display:flex;flex-wrap:wrap;gap:.6rem">'
      +'<button type="button" class="btn btn-accent" data-action="view-file" data-id="'+Number(c.id)+'" style="padding:.55rem 1.1rem">'+I.eye+' View file</button>'
      +'<button type="button" class="btn btn-ghost" data-action="download-file" data-id="'+Number(c.id)+'" style="padding:.55rem 1.1rem">'+I.download+' Download</button>'
@@ -1366,7 +1430,9 @@ function formModal(){
       '<input id="f-file" type="file" accept=".pdf,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif">',
       (editing&&f.hasFile
         ?"Currently attached: "+esc(f.fileName||"file")+(f.fileSize?" ("+fmtSize(f.fileSize)+")":"")+". Choose a new file to replace it, or leave this empty to keep it. Max 15 MB."
-        :"PDF, JPG, PNG, WebP or HEIC, up to 15 MB. Stored on this device only — it never leaves your phone."))
+        :((typeof auth!=="undefined"&&auth.user)
+           ?"PDF, JPG, PNG, WebP or HEIC, up to 15 MB. Uploaded to your private account storage — only your account can read it."
+           :"PDF, JPG, PNG, WebP or HEIC, up to 15 MB. Stored on this device only — it never leaves your phone.")))
    +(editing&&f.hasFile?'<label class="checkrow small"><input type="checkbox" id="f-removefile"> Remove the attached file</label>':"")
    +field("f-title","Certificate name *",suggestInput("f-title",f.title,"title",'placeholder="Start typing — e.g. First…"'),
       "Suggestions appear as you type. Tap one, or type the name exactly as printed.")
@@ -1416,6 +1482,621 @@ function confirmModal(){
    +'</div></div></div>';
 }
 
+/* ---- accounts + sync (Supabase) ----
+   Local-first: the wallet always works on this device (localStorage +
+   IndexedDB cache) with no account and no connection. Signing in adds
+   write-through sync to the user's private Supabase rows + storage
+   bucket; row-level security means only their account can read them.
+   The publishable key below is a public client key, safe to embed —
+   never put a secret/service key in this file. */
+var SUPABASE_URL="https://abhtackxfgagilopuquo.supabase.co";
+var SUPABASE_PUBLISHABLE_KEY="sb_publishable_p75gHH5XCWu4dsmGhuahOw_fZujskxc";
+var SITE_URL="https://ivanngai627.github.io/Certport/";
+var DEVICE_COPY_KEY="certport-device-copy-v1";
+var auth={client:null,user:null,status:"checking",sync:"idle",loadedFor:null,
+  inflight:null,announceNext:false,migrating:false,migrationMsg:"",lastSyncedAt:null};
+function isOnline(){ return typeof navigator==="undefined"||navigator.onLine!==false; }
+function syncStatusText(){
+  if(!auth.user)return "On this device only";
+  if(auth.sync==="syncing")return "Syncing…";
+  if(auth.sync==="offline")return "Offline — changes saved on this device";
+  if(auth.sync==="error")return "Sync problem — saved on this device, will retry";
+  if(auth.sync==="synced")return "Synced to your account";
+  return "Signed in";
+}
+function paintSync(){
+  if(typeof document==="undefined"||!document.querySelectorAll)return;
+  document.querySelectorAll("[data-sync-status]").forEach(function(el){el.textContent=syncStatusText();});
+}
+function setSync(s){ auth.sync=s; if(s==="synced")auth.lastSyncedAt=new Date(); paintSync(); }
+function syncPillHtml(){
+  if(isDemo||!auth.user)return "";
+  var dot=auth.sync==="synced"?"var(--green)":auth.sync==="syncing"?"var(--amber)":"var(--red)";
+  if(auth.sync==="idle")dot="var(--dim)";
+  return '<span class="badge chip" style="margin-top:.45rem"><span aria-hidden="true" style="width:.5rem;height:.5rem;border-radius:999px;background:'+dot+';display:inline-block"></span> <span data-sync-status>'+esc(syncStatusText())+'</span></span>';
+}
+function uuid(){
+  if(typeof crypto!=="undefined"&&crypto.randomUUID)return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(ch){
+    var r=Math.random()*16|0,v=ch==="x"?r:(r&0x3|0x8);return v.toString(16);});
+}
+function safeDate(v){ return /^\d{4}-\d{2}-\d{2}$/.test(String(v||""))?String(v):null; }
+function safeFileName(name){
+  var n=String(name||"certificate").split(/[\\/]/).pop()
+    .replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^-+|-+$/g,"");
+  if(!n||n==="."||n==="..")n="certificate";
+  return n.slice(0,120);
+}
+function filePathFor(uid,remoteId,name){ return uid+"/"+remoteId+"/"+safeFileName(name); }
+/* The certificates table has no counts-towards or credential-ID column.
+   Those fields (plus "hours left blank", which the numeric column cannot
+   express) ride in a marked, encoded suffix on notes and are stripped
+   back off on load, so the user's own notes are never corrupted. */
+var META_RE=/\n*<!--certport:v1:([A-Za-z0-9\-_]+)-->\s*$/;
+function encodeNotes(c){
+  var meta={};
+  if(c.requirementKey)meta.k=c.requirementKey;
+  if(c.requirementCustom)meta.c=c.requirementCustom;
+  if(c.credentialId)meta.cred=c.credentialId;
+  if(c.hours===null||c.hours===undefined||c.hours==="")meta.hn=1;
+  var notes=String(c.notes||"");
+  if(!Object.keys(meta).length)return notes;
+  return notes+(notes?"\n\n":"")+"<!--certport:v1:"+b64urlEncode(JSON.stringify(meta))+"-->";
+}
+function decodeNotes(raw){
+  var s=String(raw||""),m=s.match(META_RE);
+  if(!m)return {notes:s,meta:{}};
+  try{
+    var meta=JSON.parse(b64urlDecode(m[1]));
+    if(meta&&typeof meta==="object")return {notes:s.slice(0,m.index).replace(/\s+$/,""),meta:meta};
+  }catch(e){}
+  return {notes:s,meta:{}};
+}
+var TIER_TO_REMOTE={self:"self_uploaded",document:"document_checked",issuer:"issuer_verified"};
+var TIER_FROM_REMOTE={self_uploaded:"self",document_checked:"document",issuer_verified:"issuer"};
+function certToRow(c,uid){
+  return {id:c.remoteId,user_id:uid,name:String(c.title||"Untitled"),issuer:String(c.issuer||""),
+    category:String(c.category||"Other"),
+    hours:(c.hours===null||c.hours===undefined||c.hours==="")?0:Number(c.hours),
+    issue_date:safeDate(c.issuedOn),expiry_date:c.expiresOn?safeDate(c.expiresOn):null,
+    no_expiry:!c.expiresOn,verification_url:String(c.issuerUrl||""),
+    notes:encodeNotes(c),
+    verification_status:TIER_TO_REMOTE[c.tier]||"self_uploaded",
+    verification_note:String(c.documentNote||""),
+    share_with_hr:c.share!==false,
+    file_path:c.hasFile?(c.filePath||null):null,
+    file_name:c.hasFile?(c.fileName||null):null,
+    file_size:c.hasFile?(Number(c.fileSize)||null):null,
+    file_type:c.hasFile?(c.fileType||null):null,
+    updated_at:new Date().toISOString()};
+}
+function rowToCert(row,numericId){
+  var dec=decodeNotes(row.notes),meta=dec.meta;
+  return {id:numericId,title:String(row.name||"Untitled"),issuer:String(row.issuer||""),
+    category:String(row.category||"Other"),
+    hours:meta.hn?null:(row.hours===null||row.hours===undefined?null:Number(row.hours)),
+    issuedOn:row.issue_date?String(row.issue_date):null,
+    expiresOn:row.expiry_date?String(row.expiry_date):null,
+    noExpiry:!!row.no_expiry,
+    tier:TIER_FROM_REMOTE[row.verification_status]||"self",
+    credentialId:String(meta.cred||""),
+    requirementKey:String(meta.k||""),requirementCustom:String(meta.c||""),
+    issuerUrl:String(row.verification_url||""),notes:dec.notes,
+    documentNote:String(row.verification_note||""),
+    share:row.share_with_hr!==false,
+    fileName:String(row.file_name||""),
+    fileSize:isFinite(Number(row.file_size))?Number(row.file_size):0,
+    hasFile:!!row.file_path,filePath:String(row.file_path||""),
+    fileType:String(row.file_type||""),remoteId:String(row.id||""),
+    fileKey:"remote:"+String(row.id||""),dirty:false,filePending:false};
+}
+function profileToRow(p,uid){
+  return {id:uid,full_name:String(p.displayName||""),profession:String(p.headline||""),
+    organisation:String(p.organisation||""),location:String(p.location||""),
+    updated_at:new Date().toISOString()};
+}
+function canSyncToAccount(){
+  return !!(auth.client&&auth.user&&(!realState.accountId||realState.accountId===auth.user.id));
+}
+function cacheFile(cert,blob,name,type){
+  return idbOp("readwrite",function(s){
+    return s.put({blob:blob,name:name,type:type,size:blob.size},fileKeyFor(cert));});
+}
+/* Local copy first; otherwise download from the private bucket and cache
+   it on this device so the viewer and offline use keep working. */
+function getCertFile(cert){
+  return fileGet(cert).then(function(rec){
+    if(rec&&rec.blob)return rec;
+    if(!cert.filePath||!auth.client||!auth.user)return null;
+    return auth.client.storage.from("cert-files").download(cert.filePath).then(function(res){
+      if(res.error||!res.data)return null;
+      var name=cert.fileName||cert.filePath.split("/").pop()||"certificate";
+      var type=mimeFor(name,cert.fileType||res.data.type||"");
+      var blob=(res.data.type===type)?res.data:new Blob([res.data],{type:type});
+      var out={blob:blob,name:name,type:type,size:blob.size};
+      return cacheFile(cert,blob,name,type).then(function(){return out;}).catch(function(){return out;});
+    }).catch(function(){return null;});
+  }).catch(function(){return null;});
+}
+function pushProfile(){
+  if(!canSyncToAccount())return Promise.resolve(false);
+  return auth.client.from("profiles").upsert(profileToRow(realState.profile,auth.user.id))
+    .then(function(res){
+      if(res.error)throw res.error;
+      realState.accountId=auth.user.id;realState.sync.profileDirty=false;save();return true;
+    });
+}
+function pushCert(cert){
+  if(!canSyncToAccount())return Promise.resolve(false);
+  if(!cert.remoteId)cert.remoteId=uuid();
+  var uid=auth.user.id;
+  var chain=Promise.resolve();
+  if(cert.hasFile&&(cert.filePending||!cert.filePath)){
+    chain=chain.then(function(){return fileGet(cert);}).then(function(rec){
+      if(!rec||!rec.blob){
+        if(cert.filePath)return null; /* file already in account; local cache just missing */
+        throw new Error("file-missing-on-device");
+      }
+      var name=String(rec.name||cert.fileName||"certificate");
+      var type=mimeFor(name,rec.type||cert.fileType||"");
+      var path=filePathFor(uid,cert.remoteId,name);
+      var blob=(rec.blob.type===type)?rec.blob:new Blob([rec.blob],{type:type});
+      return auth.client.storage.from("cert-files")
+        .upload(path,blob,{upsert:true,contentType:type})
+        .then(function(res){
+          if(res.error)throw res.error;
+          if(cert.filePath&&cert.filePath!==path)cert.prevFilePath=cert.filePath;
+          cert.filePath=path;cert.fileName=name;cert.fileType=type;cert.fileSize=blob.size;
+        });
+    });
+  }
+  return chain.then(function(){
+    return auth.client.from("certificates").upsert(certToRow(cert,uid));
+  }).then(function(res){
+    if(res.error)throw res.error;
+    var prev=cert.prevFilePath;
+    cert.prevFilePath="";cert.dirty=false;cert.filePending=false;
+    if(!cert.hasFile)cert.filePath="";
+    realState.accountId=uid;save();
+    if(prev&&prev!==cert.filePath){
+      return auth.client.storage.from("cert-files").remove([prev])
+        .then(function(){return true;}).catch(function(){return true;});
+    }
+    return true;
+  });
+}
+function processPendingDeletes(){
+  if(!auth.client||!auth.user)return Promise.resolve(true);
+  var mine=realState.sync.pendingDeletes.filter(function(d){return !d.uid||d.uid===auth.user.id;});
+  if(!mine.length)return Promise.resolve(true);
+  var chain=Promise.resolve(),failed=false;
+  mine.forEach(function(d){
+    chain=chain.then(function(){
+      return auth.client.from("certificates").delete().eq("id",d.remoteId);
+    }).then(function(res){
+      if(res.error)throw res.error;
+      realState.sync.pendingDeletes=realState.sync.pendingDeletes.filter(function(x){return x!==d;});
+      save();
+      if(d.filePath)return auth.client.storage.from("cert-files").remove([d.filePath]);
+      return null;
+    }).catch(function(){failed=true;});
+  });
+  return chain.then(function(){return !failed;});
+}
+function pushPending(){
+  if(!canSyncToAccount())return Promise.resolve(false);
+  setSync("syncing");
+  var chain=processPendingDeletes(),failed=false;
+  if(realState.sync.profileDirty){
+    chain=chain.then(function(ok){if(!ok)failed=true;return pushProfile();})
+      .catch(function(){failed=true;});
+  }
+  realState.certs.filter(function(c){return c.dirty;}).forEach(function(c){
+    chain=chain.then(function(){return pushCert(c);}).catch(function(){failed=true;});
+  });
+  return chain.then(function(){
+    setSync(failed?(isOnline()?"error":"offline"):"synced");
+    return !failed;
+  });
+}
+function queueCertSync(cert){
+  if(isDemo||!cert)return Promise.resolve(false);
+  cert.dirty=true;save();
+  if(!auth.user)return Promise.resolve(false);
+  if(!canSyncToAccount()){setSync("error");return Promise.resolve(false);}
+  if(!isOnline()){setSync("offline");return Promise.resolve(false);}
+  setSync("syncing");
+  return pushCert(cert).then(function(){setSync("synced");return true;})
+    .catch(function(){setSync(isOnline()?"error":"offline");return false;});
+}
+function queueProfileSync(){
+  if(isDemo)return Promise.resolve(false);
+  realState.sync.profileDirty=true;save();
+  if(!auth.user)return Promise.resolve(false);
+  if(!canSyncToAccount()){setSync("error");return Promise.resolve(false);}
+  if(!isOnline()){setSync("offline");return Promise.resolve(false);}
+  setSync("syncing");
+  return pushProfile().then(function(){setSync("synced");return true;})
+    .catch(function(){setSync(isOnline()?"error":"offline");return false;});
+}
+function queueDeleteSync(cert){
+  if(!cert||!cert.remoteId)return;
+  realState.sync.pendingDeletes.push({remoteId:cert.remoteId,filePath:cert.filePath||"",
+    uid:realState.accountId||(auth.user?auth.user.id:"")});
+  save();
+  if(auth.user&&isOnline()){
+    setSync("syncing");
+    processPendingDeletes().then(function(ok){setSync(ok?"synced":"error");});
+  }else if(auth.user)setSync("offline");
+}
+function snapshotDeviceCopy(){
+  try{localStorage.setItem(DEVICE_COPY_KEY,JSON.stringify(
+    {savedAt:new Date().toISOString(),state:realState}));}catch(e){}
+}
+function readDeviceCopy(){
+  try{var raw=localStorage.getItem(DEVICE_COPY_KEY);
+    if(!raw)return null;var d=JSON.parse(raw);
+    return (d&&d.state&&Array.isArray(d.state.certs))?d:null;}catch(e){return null;}
+}
+function clearDeviceCopy(){ try{localStorage.removeItem(DEVICE_COPY_KEY);}catch(e){} ui.localOnly=null; }
+function restoreLocalOnlyBanner(remoteIds){
+  var copy=readDeviceCopy();
+  if(!copy)return;
+  var certs=copy.state.certs.filter(function(c){
+    return !c.remoteId||remoteIds.indexOf(c.remoteId)===-1;});
+  if(certs.length)ui.localOnly={certs:certs,
+    profileName:(copy.state.profile&&copy.state.profile.displayName)||""};
+}
+function handleSignedIn(user){
+  if(!user)return Promise.resolve(false);
+  auth.user=user;auth.status="signed-in";
+  if(auth.loadedFor===user.id&&!auth.forceReload)return Promise.resolve(true);
+  if(auth.inflight)return auth.inflight;
+  auth.forceReload=false;
+  var announce=auth.announceNext;auth.announceNext=false;
+  var uid=user.id;
+  setSync("syncing");
+  var start=Promise.resolve(true);
+  /* Offline edits made on this device go up before account data comes
+     down, so a reload can never overwrite newer local changes. */
+  if(realState.accountId===uid&&(realState.sync.profileDirty||
+      realState.sync.pendingDeletes.length||
+      realState.certs.some(function(c){return c.dirty;}))){
+    start=isOnline()?pushPending():Promise.resolve(false);
+  }
+  auth.inflight=start.then(function(pushed){
+    if(realState.accountId===uid&&!pushed&&
+        (realState.sync.profileDirty||realState.certs.some(function(c){return c.dirty;}))){
+      auth.loadedFor=uid;setSync(isOnline()?"error":"offline");render();return false;
+    }
+    return Promise.all([
+      auth.client.from("profiles").select("*").eq("id",uid).maybeSingle(),
+      auth.client.from("certificates").select("*").eq("user_id",uid)
+        .order("created_at",{ascending:true})
+    ]).then(function(results){
+      var pRes=results[0],cRes=results[1];
+      if(pRes.error)throw pRes.error;
+      if(cRes.error)throw cRes.error;
+      var rows=cRes.data||[],profileRow=pRes.data||null;
+      var accountEmpty=!rows.length&&!(profileRow&&String(profileRow.full_name||"").trim());
+      auth.loadedFor=uid;
+      if(accountEmpty){
+        if(realState.profile.setupDone||realState.certs.length){
+          ui.migrationOffer=realState.sync.migrationDismissedFor!==uid;
+          setSync("idle");
+          if(announce)notice("Welcome — your account is ready. Upload your existing Certport below so it syncs to every device.");
+        }else{
+          ui.migrationOffer=false;setSync("idle");
+          if(announce)notice("Welcome — create your profile below and it will sync to your account.");
+        }
+        render();return true;
+      }
+      var previous=realState;
+      var remoteIds=rows.map(function(r){return String(r.id);});
+      var localOnly=previous.certs.filter(function(c){
+        return previous.accountId!==uid&&(!c.remoteId||remoteIds.indexOf(c.remoteId)===-1);});
+      var next=blankState();
+      next.profile=Object.assign(blankState().profile,{
+        setupDone:true,
+        displayName:String((profileRow&&profileRow.full_name)||previous.profile.displayName||""),
+        headline:String((profileRow&&profileRow.profession)||""),
+        organisation:String((profileRow&&profileRow.organisation)||""),
+        location:String((profileRow&&profileRow.location)||""),
+        avatar:previous.profile.avatar||"",
+        reminderLeadDays:previous.profile.reminderLeadDays||60,
+        shareEnabled:previous.profile.shareEnabled!==false,
+        shareExpiresOn:previous.profile.shareExpiresOn||null});
+      next.certs=rows.map(function(r,i){return rowToCert(r,i+1);});
+      next.nextId=next.certs.length+1;
+      next.overrides=previous.overrides||{};
+      next.installDismissed=!!previous.installDismissed;
+      next.accountId=uid;
+      next.sync={profileDirty:false,
+        pendingDeletes:(previous.sync.pendingDeletes||[]).filter(function(d){return d.uid&&d.uid!==uid;}),
+        migrationDismissedFor:previous.sync.migrationDismissedFor||""};
+      if(localOnly.length){
+        /* Never silently delete device data: keep a full device copy and
+           offer to add those certificates to the account. */
+        try{localStorage.setItem(DEVICE_COPY_KEY,JSON.stringify(
+          {savedAt:new Date().toISOString(),state:previous}));}catch(e){}
+        ui.localOnly={certs:localOnly,profileName:previous.profile.displayName||""};
+      }else{
+        ui.localOnly=null;restoreLocalOnlyBanner(remoteIds);
+      }
+      realState=next;if(!isDemo)state=realState;
+      ui.migrationOffer=false;uiOldCerts=null;
+      save();setSync("synced");
+      if(announce)notice("Welcome back — your account certificates are loaded and synced.");
+      render();return true;
+    });
+  }).catch(function(){
+    auth.loadedFor=uid;
+    setSync(isOnline()?"error":"offline");
+    if(announce)notice("Signed in, but your account data could not load just now. Your device copy is safe — tap Sync now in Profile to retry.");
+    render();return false;
+  }).then(function(v){auth.inflight=null;return v;});
+  return auth.inflight;
+}
+function migrateUpload(){
+  if(!auth.user||auth.migrating)return Promise.resolve(false);
+  auth.migrating=true;setSync("syncing");
+  var certs=realState.certs.slice(),done=0,failed=0;
+  auth.migrationMsg="Uploading your profile…";render();
+  var chain=pushProfile().catch(function(){failed++;});
+  certs.forEach(function(c){
+    chain=chain.then(function(){
+      auth.migrationMsg="Uploading certificate "+(done+1)+" of "+certs.length+"…";render();
+      if(c.hasFile&&!c.filePath)c.filePending=true;
+      return pushCert(c).then(function(){done++;})
+        .catch(function(){failed++;c.dirty=true;save();});
+    });
+  });
+  return chain.then(function(){
+    auth.migrating=false;auth.migrationMsg="";
+    if(!failed){
+      ui.migrationOffer=false;setSync("synced");
+      notice("Uploaded to your account: your profile and "+done+" certificate"+(done===1?"":"s")+
+        ". Log in on any device and everything is there.");
+    }else{
+      setSync(isOnline()?"error":"offline");
+      notice("Uploaded "+done+" of "+certs.length+" certificates. The rest are safe on this device — check your connection and tap Upload again to retry.");
+    }
+    render();return !failed;
+  });
+}
+function mergeLocalOnly(){
+  if(!auth.user||!ui.localOnly||auth.migrating)return Promise.resolve(false);
+  var incoming=ui.localOnly.certs.slice();
+  incoming.forEach(function(c){
+    c.fileKey=c.fileKey||String(c.id);
+    c.id=realState.nextId++;
+    c.remoteId="";c.filePath="";c.dirty=true;c.filePending=!!c.hasFile;
+    realState.certs.push(c);
+  });
+  clearDeviceCopy();save();
+  auth.migrating=true;setSync("syncing");
+  var done=0,failed=0,chain=Promise.resolve();
+  incoming.forEach(function(c){
+    chain=chain.then(function(){
+      auth.migrationMsg="Adding certificate "+(done+failed+1)+" of "+incoming.length+" to your account…";render();
+      return pushCert(c).then(function(){done++;})
+        .catch(function(){failed++;c.dirty=true;save();});
+    });
+  });
+  return chain.then(function(){
+    auth.migrating=false;auth.migrationMsg="";
+    setSync(failed?(isOnline()?"error":"offline"):"synced");
+    notice(failed
+      ?"Added "+done+" certificate"+(done===1?"":"s")+" to your account. "+failed+" could not upload yet and will retry — nothing was deleted."
+      :"Added "+done+" certificate"+(done===1?"":"s")+" from this device to your account.");
+    render();return !failed;
+  });
+}
+function syncNow(){
+  if(!auth.user)return Promise.resolve(false);
+  auth.loadedFor=null;auth.forceReload=true;
+  return handleSignedIn(auth.user);
+}
+function authErrorText(err){
+  var m=String((err&&err.message)||err||"");
+  if(/invalid login credentials/i.test(m))return "That email and password do not match an account. Check both, or create an account below.";
+  if(/email not confirmed/i.test(m)){ui.needConfirmResend=true;
+    return "Your email is not confirmed yet. Open the confirmation email we sent, tap the link, then log in here.";}
+  if(/already registered|already exists/i.test(m))return "An account with that email already exists — log in instead, or use Forgot password.";
+  if(/password should be at least/i.test(m))return "Choose a password of at least 6 characters.";
+  if(/rate limit|too many/i.test(m))return "Too many tries just now — wait a minute and try again.";
+  if(/fetch|network|offline/i.test(m))return "No connection just now. Check your internet and try again — your device copy is safe either way.";
+  return m||"Something went wrong. Try again in a moment.";
+}
+function setAuthMode(ctx,mode){
+  if(ctx==="setup")ui.setupMode=mode;else ui.authMode=mode;
+  ui.authError="";ui.authMsg="";ui.needConfirmResend=false;render();
+}
+function handleAuthSubmit(ctx,mode,email,password){
+  if(!auth.client){ui.authError="Accounts are unavailable right now (the sign-in service could not load). You can still continue on this device only.";render();return Promise.resolve(false);}
+  email=String(email||"").trim();ui.authEmail=email;
+  if(!email||email.indexOf("@")===-1){ui.authError="Add the email address for your account.";render();return Promise.resolve(false);}
+  ui.authBusy=true;ui.authError="";ui.authMsg="";render();
+  var p;
+  if(mode==="forgot"){
+    p=auth.client.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL}).then(function(res){
+      if(res.error)throw res.error;
+      ui.authMsg="If an account exists for "+email+", a password reset link is on its way. Open it on this device, set a new password, then log in.";
+      return true;});
+  }else if(mode==="signup"){
+    if(!password||password.length<6){ui.authBusy=false;ui.authError="Choose a password of at least 6 characters.";render();return Promise.resolve(false);}
+    p=auth.client.auth.signUp({email:email,password:password,
+      options:{emailRedirectTo:SITE_URL}}).then(function(res){
+      if(res.error)throw res.error;
+      if(res.data&&res.data.session&&res.data.user){
+        auth.announceNext=true;
+        return handleSignedIn(res.data.user);
+      }
+      ui.authMsg="Account created — check your email to confirm it, then log in here. (Check spam/junk if it does not arrive in a few minutes.)";
+      ui.needConfirmResend=true;
+      if(ctx==="setup")ui.setupMode="login";else ui.authMode="login";
+      return true;});
+  }else{
+    if(!password){ui.authBusy=false;ui.authError="Add your password.";render();return Promise.resolve(false);}
+    auth.announceNext=true;
+    p=auth.client.auth.signInWithPassword({email:email,password:password}).then(function(res){
+      if(res.error)throw res.error;
+      return handleSignedIn(res.data.user);});
+  }
+  return p.then(function(v){ui.authBusy=false;render();return v;})
+    .catch(function(err){ui.authBusy=false;auth.announceNext=false;
+      ui.authError=authErrorText(err);render();return false;});
+}
+function handleLogout(){
+  var done=function(){
+    auth.user=null;auth.status="signed-out";auth.loadedFor=null;
+    ui.migrationOffer=false;ui.localOnly=null;setSync("idle");
+    notice("Logged out. Your certificates stay on this device — log in again any time to sync.");
+    ui.view="passport";render();window.scrollTo(0,0);};
+  if(auth.client&&auth.user){
+    return auth.client.auth.signOut().then(done).catch(done);
+  }
+  done();return Promise.resolve(true);
+}
+function authFormHtml(ctx,mode){
+  var pfx=ctx==="setup"?"s":"p";
+  var title=mode==="signup"?"Create your account":mode==="forgot"?"Reset your password":"Log in";
+  var cta=mode==="signup"?"Create account":mode==="forgot"?"Email me a reset link":"Log in";
+  var h='<form id="auth-form-'+ctx+'" data-ctx="'+ctx+'" data-mode="'+mode+'" style="display:grid;gap:1rem">'
+   +'<div class="field"><label for="'+pfx+'-auth-email">Email</label>'
+   +'<input id="'+pfx+'-auth-email" type="email" inputmode="email" autocomplete="email" '
+   +'autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="you@example.com" value="'+esc(ui.authEmail)+'"></div>';
+  if(mode!=="forgot"){
+    h+='<div class="field"><label for="'+pfx+'-auth-password">Password</label>'
+     +'<input id="'+pfx+'-auth-password" type="password" autocomplete="'
+     +(mode==="signup"?"new-password":"current-password")+'" placeholder="'
+     +(mode==="signup"?"At least 6 characters":"Your password")+'"></div>';
+  }
+  if(ui.authError)h+='<p role="alert" class="small" style="margin:0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.6rem .75rem;font-weight:700">'+esc(ui.authError)+'</p>';
+  if(ui.authMsg)h+='<p role="status" class="small" style="margin:0;border-radius:.75rem;background:var(--accent-soft);color:var(--accent);padding:.6rem .75rem;font-weight:700">'+esc(ui.authMsg)+'</p>';
+  if(ui.needConfirmResend)h+='<button type="button" class="linkbtn small" data-action="auth-resend" style="justify-self:start">Resend the confirmation email</button>';
+  h+='<button type="submit" class="btn btn-accent" style="width:100%;padding:.85rem 1.25rem"'+(ui.authBusy?" disabled":"")+'>'
+   +(ui.authBusy?"Please wait…":cta)+'</button>';
+  if(mode==="login"){
+    h+='<div style="display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;justify-content:space-between">'
+     +'<button type="button" class="linkbtn small" data-action="auth-switch" data-ctx="'+ctx+'" data-mode="forgot">Forgot password?</button>'
+     +'<button type="button" class="linkbtn small" data-action="auth-switch" data-ctx="'+ctx+'" data-mode="signup">New here? Create an account</button></div>';
+  }else if(mode==="signup"){
+    h+='<button type="button" class="linkbtn small" data-action="auth-switch" data-ctx="'+ctx+'" data-mode="login" style="justify-self:start">Already have an account? Log in</button>';
+  }else{
+    h+='<button type="button" class="linkbtn small" data-action="auth-switch" data-ctx="'+ctx+'" data-mode="login" style="justify-self:start">Back to log in</button>';
+  }
+  return h+"</form>";
+}
+function accountCardHtml(){
+  var h='<div class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
+   +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Your account</h2>';
+  if(auth.status==="checking"){
+    h+='<p class="small dim" style="margin:.5rem 0 0">Checking your account…</p></div>';return h;
+  }
+  if(auth.status==="unavailable"||!auth.client){
+    h+='<p class="small dim" style="margin:.5rem 0 0">Accounts could not load just now (check your connection and reopen Certport). Everything keeps working on this device only.</p></div>';return h;
+  }
+  if(auth.user){
+    h+='<p class="small dim" style="margin:.4rem 0 0">Signed in as <strong>'+esc(auth.user.email||"")+'</strong>. '
+     +'Your profile, certificates and files sync to your private account storage, so deleting the app or changing phone no longer loses anything — just log in again.</p>'
+     +'<p class="small" style="margin:.7rem 0 0;font-weight:700"><span data-sync-status>'+esc(syncStatusText())+'</span>'
+     +(auth.lastSyncedAt?' <span class="dim" style="font-weight:400">· last synced '+esc(auth.lastSyncedAt.toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit"}))+'</span>':"")+'</p>';
+    if(auth.migrationMsg)h+='<p role="status" class="small" style="margin:.7rem 0 0;border-radius:.75rem;background:var(--accent-soft);color:var(--accent);padding:.6rem .75rem;font-weight:700">'+esc(auth.migrationMsg)+'</p>';
+    if(ui.migrationOffer||realState.certs.some(function(c){return !c.remoteId||c.dirty;})){
+      h+='<button type="button" class="btn btn-accent" data-action="migrate-upload" style="margin-top:1rem;width:100%;padding:.8rem 1.25rem"'+(auth.migrating?" disabled":"")+'>'
+       +I.upload.replace('width="13" height="13"','width="17" height="17"')
+       +' Upload my existing Certport to my account</button>'
+       +'<p class="tiny dim" style="margin:.5rem 0 0;text-align:center">One tap uploads your profile, '+realState.certs.length+' certificate'+(realState.certs.length===1?"":"s")+' and their files. Nothing is deleted from this device.</p>';
+    }
+    if(ui.localOnly){
+      h+='<button type="button" class="btn btn-ghost" data-action="merge-local" style="margin-top:.8rem;width:100%"'+(auth.migrating?" disabled":"")+'>'
+       +'Add '+ui.localOnly.certs.length+' device certificate'+(ui.localOnly.certs.length===1?"":"s")+' to my account</button>';
+    }
+    h+='<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
+     +'<button type="button" class="btn btn-ghost" data-action="sync-now">Sync now</button>'
+     +'<button type="button" class="btn btn-ghost" data-action="auth-reset-email">Email me a password reset link</button>'
+     +'<button type="button" class="btn btn-danger" data-action="logout">Log out</button></div></div>';
+    return h;
+  }
+  h+='<p class="small dim" style="margin:.4rem 0 1rem">Log in to sync your profile, certificates and files across devices — change phone, delete and re-add the app, and everything comes back by logging in. No account? Everything still works on this device only.</p>'
+   +authFormHtml("profile",ui.authMode)+'</div>';
+  return h;
+}
+function migrationBannerHtml(){
+  if(isDemo||!auth.user)return "";
+  var h="";
+  if(ui.migrationOffer){
+    h+='<section class="card" aria-label="Upload to your account" style="margin-top:1rem;border-radius:1.75rem;padding:1.25rem 1.5rem;background:var(--accent-soft)">'
+     +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">Your account is ready, '+
+      esc((realState.profile.displayName||"").split(" ")[0]||"there")+'</h2>'
+     +'<p class="small" style="margin:.4rem 0 0">Upload your existing Certport — profile, '+realState.certs.length+
+      ' certificate'+(realState.certs.length===1?"":"s")+' and their files — to your account, and it syncs to every device you log in on. Nothing is deleted from this phone.</p>'
+     +(auth.migrationMsg?'<p role="status" class="small" style="margin:.7rem 0 0;font-weight:700">'+esc(auth.migrationMsg)+'</p>':"")
+     +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
+     +'<button type="button" class="btn btn-accent" data-action="migrate-upload"'+(auth.migrating?" disabled":"")+'>'
+     +I.upload.replace('width="13" height="13"','width="17" height="17"')+' Upload my existing Certport to my account</button>'
+     +'<button type="button" class="btn btn-ghost" data-action="migrate-dismiss">Not now</button></div></section>';
+  }
+  if(ui.localOnly){
+    h+='<section class="card" aria-label="Certificates on this device" style="margin-top:1rem;border-radius:1.75rem;padding:1.25rem 1.5rem;background:var(--amber-bg)">'
+     +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">'+ui.localOnly.certs.length+
+      ' certificate'+(ui.localOnly.certs.length===1?"":"s")+' on this device '+(ui.localOnly.certs.length===1?"is":"are")+' not in your account yet</h2>'
+     +'<p class="small" style="margin:.4rem 0 0">Your account certificates are loaded above. The device copy was kept safe — add '+
+      (ui.localOnly.certs.length===1?"it":"them")+' to your account so everything lives in one place. Nothing was deleted.</p>'
+     +(auth.migrationMsg?'<p role="status" class="small" style="margin:.7rem 0 0;font-weight:700">'+esc(auth.migrationMsg)+'</p>':"")
+     +'<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.6rem">'
+     +'<button type="button" class="btn btn-accent" data-action="merge-local"'+(auth.migrating?" disabled":"")+'>Add to my account</button>'
+     +'<button type="button" class="btn btn-ghost" data-action="local-dismiss">Not now</button></div></section>';
+  }
+  return h;
+}
+function recoveryModalHtml(){
+  return '<div class="overlay"><form class="sheet" id="recovery-form" role="dialog" aria-modal="true" aria-label="Set a new password">'
+   +'<h2 style="margin:0;font-size:1.25rem;font-weight:800">Set a new password</h2>'
+   +'<p class="small dim" style="margin:.4rem 0 1rem">You opened a password reset link. Choose a new password for your Certport account.</p>'
+   +'<div class="field"><label for="r-password">New password</label>'
+   +'<input id="r-password" type="password" autocomplete="new-password" placeholder="At least 6 characters"></div>'
+   +(ui.authError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.6rem .75rem;font-weight:700">'+esc(ui.authError)+'</p>':"")
+   +'<button type="submit" class="btn btn-accent" style="margin-top:1.25rem;width:100%;padding:.85rem 1.25rem"'+(ui.authBusy?" disabled":"")+'>'
+   +(ui.authBusy?"Please wait…":"Save new password")+'</button>'
+   +'<button type="button" class="linkbtn small" data-action="recovery-cancel" style="margin-top:.75rem">Cancel</button>'
+   +'</form></div>';
+}
+function initAuth(){
+  if(typeof window!=="undefined"&&window.addEventListener){
+    window.addEventListener("offline",function(){if(auth.user)setSync("offline");});
+    window.addEventListener("online",function(){
+      if(auth.user&&canSyncToAccount())pushPending();});
+  }
+  try{
+    if(typeof supabase==="undefined"||!supabase.createClient)throw new Error("client unavailable");
+    auth.client=supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
+      auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  }catch(e){
+    auth.client=null;auth.status="unavailable";return;
+  }
+  auth.client.auth.onAuthStateChange(function(event,session){
+    if(event==="PASSWORD_RECOVERY"){
+      ui.recovery=true;ui.authError="";
+      if(session&&session.user){auth.user=session.user;auth.status="signed-in";}
+      render();return;
+    }
+    if(event==="SIGNED_OUT"){
+      auth.user=null;auth.status="signed-out";auth.loadedFor=null;setSync("idle");return;
+    }
+    if(session&&session.user&&(event==="SIGNED_IN"||event==="INITIAL_SESSION")){
+      var user=session.user;
+      setTimeout(function(){handleSignedIn(user);},0);
+    }
+  });
+  auth.client.auth.getSession().then(function(res){
+    var session=res&&res.data?res.data.session:null;
+    if(session&&session.user){handleSignedIn(session.user);}
+    else{auth.status="signed-out";render();}
+  }).catch(function(){auth.status="signed-out";render();});
+}
+
 /* ---- render ---- */
 function render(keepFocus){
   var app=document.getElementById("app");
@@ -1430,6 +2111,7 @@ function render(keepFocus){
   }
   var modal=document.getElementById("modal-root");
   if(ui.confirm) modal.innerHTML=confirmModal();
+  else if(ui.recovery) modal.innerHTML=recoveryModalHtml();
   else if(ui.fileView) modal.innerHTML=fileViewerModal();
   else if(ui.qrLarge) modal.innerHTML=qrModal();
   else if(ui.formOpen) modal.innerHTML=formModal();
@@ -1482,7 +2164,7 @@ function exportBackup(includeFiles){
   var files={},missing=0;
   var chain=Promise.resolve();
   withFiles.forEach(function(c){
-    chain=chain.then(function(){return fileGet(c.id);}).then(function(rec){
+    chain=chain.then(function(){return getCertFile(c);}).then(function(rec){
       if(!rec||!rec.blob){missing++;return;}
       return blobToBase64(rec.blob).then(function(b64){
         var fname=String(rec.name||c.fileName||"certificate");
@@ -1534,24 +2216,28 @@ document.addEventListener("click",function(e){
     var id=Number(el.getAttribute("data-id"));
     var cert=state.certs.filter(function(c){return c.id===id;})[0];
     ui.confirm={kind:"remove",id:id,title:"Delete this certificate?",
-      body:"“"+(cert?cert.title:"")+"” and its attached file will be removed from this device. This cannot be undone.",
+      body:"“"+(cert?cert.title:"")+"” and its attached file will be removed from this device"+((typeof auth!=="undefined"&&auth.user&&cert&&cert.remoteId)?" and from your account":"")+". This cannot be undone.",
       cta:"Delete it"};
     render();}
   else if(a==="erase"){
     ui.confirm={kind:"erase",title:"Erase everything?",
-      body:"Your profile, all certificates and all attached files on this device will be deleted, and you will start from the beginning. Export a backup first if you might want them back.",
+      body:"Your profile, all certificates and all attached files on this device will be deleted, and you will start from the beginning."+((typeof auth!=="undefined"&&auth.user)?" This logs you out and does NOT delete your account or its synced certificates — log in again to get them back.":" Export a backup first if you might want them back."),
       cta:"Erase everything"};
     render();}
   else if(a==="confirm-cancel"){ui.confirm=null;ui.pendingImport=null;ui.pendingImportFiles=null;ui.importBusy=false;render();}
   else if(a==="confirm-yes"){
     var cf=ui.confirm; ui.confirm=null;
     if(cf.kind==="remove"){
+      var removed=state.certs.filter(function(c){return c.id===cf.id;})[0];
       state.certs=state.certs.filter(function(c){return c.id!==cf.id;});
       ui.selectedId=null; save();
-      fileDelete(cf.id).catch(function(){});
+      if(removed){fileDelete(removed).catch(function(){});queueDeleteSync(removed);}
       notice("Certificate deleted."); render();
     }else if(cf.kind==="erase"){
       if(ui.scanning)stopScanner();
+      if(auth.client&&auth.user)auth.client.auth.signOut().catch(function(){});
+      auth.user=null;auth.status="signed-out";auth.loadedFor=null;
+      ui.migrationOffer=false;clearDeviceCopy();
       closeFileView(); ui.qrLarge=false; ui.inspected=null; ui.pendingImportFiles=null;
       realState=blankState(); state=realState; uiOldCerts=null; ui.view="passport";
       ui.selectedId=null; ui.formOpen=false; ui.pendingAvatar=null;
@@ -1563,7 +2249,10 @@ document.addEventListener("click",function(e){
       var imp=ui.pendingImport, impFiles=ui.pendingImportFiles||{};
       ui.pendingImport=null; ui.pendingImportFiles=null;
       ui.importError=""; ui.importBusy=false; uiOldCerts=null; isDemo=false;
+      imp.certs.forEach(function(c){c.remoteId="";c.filePath="";c.fileKey="";c.dirty=true;c.filePending=!!c.hasFile;});
+      imp.accountId="";imp.sync=blankState().sync;
       realState=imp; state=realState; ui.view="passport"; ui.selectedId=null;
+      if(auth.user)ui.migrationOffer=true;
       save();
       var ids=Object.keys(impFiles);
       fileClearAll().then(function(){
@@ -1606,8 +2295,14 @@ document.addEventListener("click",function(e){
   else if(a==="view-file"||a==="download-file"){
     var fid=Number(el.getAttribute("data-id"));
     var fcert=state.certs.filter(function(c){return c.id===fid;})[0];
-    fileGet(fid).then(function(rec){
-      if(!rec||!rec.blob){notice("That file could not be found on this device. Try Edit to re-attach it.");render();return;}
+    if(fcert&&fcert.filePath&&auth.user){notice("Opening your file from your account…");render();}
+    getCertFile(fcert||fid).then(function(rec){
+      if(!rec||!rec.blob){
+        notice(fcert&&fcert.filePath
+          ?"That file is in your account but could not download just now — check your connection and try again."
+          :"That file could not be found on this device. Try Edit to re-attach it.");
+        render();return;}
+      ui.notice="";
       var fname=String(rec.name||(fcert&&fcert.fileName)||"certificate");
       var ftype=mimeFor(fname,rec.type||"");
       /* Re-wrap with the correct MIME type: iOS often stores HEIC/PDF
@@ -1622,11 +2317,41 @@ document.addEventListener("click",function(e){
         closeFileView();
         var ext=fname.split(".").pop().toLowerCase();
         ui.fileView={id:fid,name:fname,type:ftype,url:url,size:blob.size,
+          source:(fcert&&fcert.filePath)?"From your private account storage":"Stored on this device",
           heic:(ftype==="image/heic"||ftype==="image/heif"||ext==="heic"||ext==="heif"),
           kind:(ftype==="application/pdf"||ext==="pdf")?"pdf":(ftype.indexOf("image/")===0?"image":"other")};
         render();
       }
-    }).catch(function(){notice("That file could not be opened on this device.");render();});}
+    }).catch(function(){notice("That file could not be opened just now.");render();});}
+  else if(a==="setup-mode"){ui.setupMode=el.getAttribute("data-mode");ui.authError="";ui.authMsg="";render();}
+  else if(a==="auth-switch"){setAuthMode(el.getAttribute("data-ctx"),el.getAttribute("data-mode"));}
+  else if(a==="auth-resend"){
+    if(auth.client&&ui.authEmail){
+      auth.client.auth.resend({type:"signup",email:ui.authEmail}).then(function(res){
+        ui.authMsg=res.error?"That resend did not go through — wait a minute and try again."
+          :"Confirmation email resent to "+ui.authEmail+" — open it, tap the link, then log in.";
+        ui.authError="";render();}).catch(function(){ui.authError="No connection just now — try again in a moment.";render();});
+    }else{ui.authError="Add your email above first, then tap resend.";render();}}
+  else if(a==="auth-reset-email"){
+    if(auth.client&&auth.user&&auth.user.email){
+      auth.client.auth.resetPasswordForEmail(auth.user.email,{redirectTo:SITE_URL}).then(function(res){
+        notice(res.error?"That reset email did not go through — try again in a moment."
+          :"Password reset link sent to "+auth.user.email+".");render();
+      }).catch(function(){notice("No connection just now — try again in a moment.");render();});
+    }}
+  else if(a==="logout"){handleLogout();}
+  else if(a==="sync-now"){notice("Syncing with your account…");render();syncNow().then(function(ok){
+    if(ok)notice("Synced — your account and this device match.");render();});}
+  else if(a==="migrate-upload"){migrateUpload();}
+  else if(a==="migrate-dismiss"){
+    ui.migrationOffer=false;
+    if(auth.user)realState.sync.migrationDismissedFor=auth.user.id;
+    save();notice("No problem — your Certport stays on this device. You can upload it any time from Profile → Your account.");render();}
+  else if(a==="merge-local"){mergeLocalOnly();}
+  else if(a==="local-dismiss"){
+    ui.localOnly=null;
+    notice("Kept safe on this device. Add them to your account any time from Profile → Your account.");render();}
+  else if(a==="recovery-cancel"){ui.recovery=false;ui.authError="";render();}
   else if(a==="dismiss-install"){state.installDismissed=true;save();render();}
   else if(a==="apply-update"){applyUpdate();}
   else if(a==="dismiss-update"){updateDismissed=true;hideUpdatePrompt();}
@@ -1667,8 +2392,10 @@ document.addEventListener("change",function(e){
     notice("Share expiry saved.");render();}
   else if(t.classList&&t.classList.contains("share-toggle")){
     var id=Number(t.getAttribute("data-id"));
-    state.certs.forEach(function(c){if(c.id===id)c.share=t.checked;});
-    save(); notice(t.checked?"Included in HR view.":"Removed from HR view."); render();}
+    var toggled=null;
+    state.certs.forEach(function(c){if(c.id===id){c.share=t.checked;toggled=c;}});
+    save(); notice(t.checked?"Included in HR view.":"Removed from HR view."); render();
+    if(toggled)queueCertSync(toggled);}
   else if(t.id==="p-avatar"&&t.files&&t.files[0]){
     var file=t.files[0];
     var reader=new FileReader();
@@ -1745,6 +2472,32 @@ document.addEventListener("change",function(e){
       render();});}
 });
 document.addEventListener("submit",function(e){
+  if(e.target.id==="auth-form-setup"||e.target.id==="auth-form-profile"){
+    e.preventDefault();
+    var ctx=e.target.getAttribute("data-ctx"),mode=e.target.getAttribute("data-mode");
+    var pfx=ctx==="setup"?"s":"p";
+    var emailEl=document.getElementById(pfx+"-auth-email");
+    var passEl=document.getElementById(pfx+"-auth-password");
+    handleAuthSubmit(ctx,mode,emailEl?emailEl.value:"",passEl?passEl.value:"");
+    return;
+  }
+  if(e.target.id==="recovery-form"){
+    e.preventDefault();
+    var rp=document.getElementById("r-password");
+    var newPass=rp?rp.value:"";
+    if(!newPass||newPass.length<6){ui.authError="Choose a password of at least 6 characters.";render();return;}
+    if(!auth.client){ui.authError="Accounts are unavailable right now.";render();return;}
+    ui.authBusy=true;ui.authError="";render();
+    auth.client.auth.updateUser({password:newPass}).then(function(res){
+      ui.authBusy=false;
+      if(res.error){ui.authError=authErrorText(res.error);render();return;}
+      ui.recovery=false;
+      notice("Password updated — you are signed in and syncing.");
+      auth.loadedFor=null;auth.forceReload=true;
+      if(auth.user)handleSignedIn(auth.user);else render();
+    }).catch(function(err){ui.authBusy=false;ui.authError=authErrorText(err);render();});
+    return;
+  }
   if(e.target.id==="inspect-form"){
     e.preventDefault();
     var pasteEl=document.getElementById("inspect-paste");
@@ -1774,6 +2527,7 @@ document.addEventListener("submit",function(e){
     ui.profileError=""; save();
     notice(wasSetup?"Profile saved.":"Welcome, "+name.split(" ")[0]+" — your "+BRAND.name+" is ready. Upload your first certificate below.");
     ui.view="passport"; render(); window.scrollTo(0,0);
+    queueProfileSync();
     return;
   }
   if(e.target.id!=="cert-form")return;
@@ -1797,12 +2551,14 @@ document.addEventListener("submit",function(e){
     render();return;}
   var rawCategory=v("f-category");
   var category=CATEGORIES.filter(function(cat){return cat.toLowerCase()===rawCategory.toLowerCase();})[0]||rawCategory||"Other";
+  var existingCert=ui.editingId?state.certs.filter(function(c){return c.id===ui.editingId;})[0]:null;
+  if(existingCert&&existingCert.tier==="issuer")tier="issuer";
   var data={title:title,issuer:issuer,category:category,
     hours:hours===""?null:Number(hours),issuedOn:issued||null,
-    expiresOn:noExpiry?null:(expires||null),
+    expiresOn:noExpiry?null:(expires||null),noExpiry:noExpiry,
     issuerUrl:v("f-url"),tier:tier,credentialId:v("f-cred"),
     requirementKey:reqKey,requirementCustom:reqKey==="other"?reqCustom:"",
-    notes:v("f-notes"),documentNote:tier==="document"?docNote:"",
+    notes:v("f-notes"),documentNote:(tier==="document"||tier==="issuer")?docNote:"",
     share:document.getElementById("f-share").checked};
   var certId;
   if(ui.editingId){
@@ -1810,26 +2566,33 @@ document.addEventListener("submit",function(e){
     state.certs=state.certs.map(function(c){
       if(c.id!==certId)return c;
       var merged=Object.assign({},c,data);
-      if(file){merged.hasFile=true;merged.fileName=file.name;merged.fileSize=file.size;}
-      else if(removeFile){merged.hasFile=false;merged.fileName="";merged.fileSize=0;}
+      if(file){merged.hasFile=true;merged.fileName=file.name;merged.fileSize=file.size;
+        merged.fileType=mimeFor(file.name,file.type);merged.filePending=true;}
+      else if(removeFile){merged.hasFile=false;merged.fileName="";merged.fileSize=0;
+        merged.fileType="";merged.filePending=false;
+        if(merged.filePath)merged.prevFilePath=merged.filePath;}
       return merged;});
   }else{
     certId=state.nextId++;
     data.id=certId;
     data.hasFile=!!file; data.fileName=file?file.name:""; data.fileSize=file?file.size:0;
+    data.fileType=file?mimeFor(file.name,file.type):"";
+    data.remoteId="";data.filePath="";data.fileKey="";data.dirty=true;data.filePending=!!file;
     state.certs.push(data);
   }
+  var savedCert=state.certs.filter(function(c){return c.id===certId;})[0];
   function finish(msg){
     ui.formOpen=false;ui.editingId=null;ui.formError="";save();notice(msg);render();
+    if(savedCert)queueCertSync(savedCert);
   }
   if(file){
-    filePut(certId,file).then(function(){
+    filePut(savedCert||certId,file).then(function(){
       finish(ui.editingId?"Certificate and file updated.":"Added “"+title+"” with its file to your wallet.");
     }).catch(function(){
       finish("Saved “"+title+"”, but the file could not be stored on this device — your storage may be full. Try a smaller file.");
     });
   }else{
-    if(removeFile)fileDelete(certId).catch(function(){});
+    if(removeFile)fileDelete(savedCert||certId).catch(function(){});
     finish(ui.editingId?"Certificate updated.":"Added “"+title+"” to your wallet.");
   }
 });
@@ -1954,6 +2717,7 @@ try{
     if(sharedData){ui.inspected=sharedData;ui.view="inspector";}
   }
 }catch(e){}
+initAuth();
 render();
 </script>
 </body>
