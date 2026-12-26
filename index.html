@@ -192,7 +192,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    files in IndexedDB). Nothing is uploaded to a server. The demo data is
    kept completely separate and is never saved into your real wallet. */
 var BRAND = { name: "Certport", tagline: "Your allied-health certificate passport" };
-var APP_VERSION = "v2.4";
+var APP_VERSION = "v2.5";
 var STORE_KEY = "certport-real-v1";
 var OLD_KEYS = ["certport-prototype-v1","credport-prototype-v1","credio-prototype-v1","certpass-prototype-v1"];
 var MAX_FILE = 15 * 1024 * 1024;
@@ -441,6 +441,7 @@ function save(){ if(isDemo) return; try{ localStorage.setItem(STORE_KEY, JSON.st
 var ui={view:"passport",roleId:"job-ready",search:"",cat:"All",tier:"All",notice:"",
   selectedId:null,editingId:null,formOpen:false,formError:"",formReq:"",
   confirm:null,pendingImport:null,pendingImportFiles:null,pendingAvatar:null,profileError:"",updateMsg:"",
+  importError:"",importBusy:false,
   fileView:null,qrLarge:false,qrMsg:"",inspected:null,inspectError:"",inspectPaste:"",scanning:false};
 var deferredInstall=null, isStandalone=false;
 try{ isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true; }catch(e){}
@@ -611,8 +612,26 @@ function setupView(){
    +'<span style="display:inline-flex;align-items:center;justify-content:center;width:3.5rem;height:3.5rem;border-radius:1.1rem;background:var(--accent-deep);color:#f0d48a">'+I.shield+'</span>'
    +'<h1 style="margin:.9rem 0 0;font-size:1.875rem;font-weight:800">Welcome to '+esc(BRAND.name)+'</h1>'
    +'<p class="dim" style="margin:.4rem auto 0;max-width:26rem">Keep every certificate safe in one place — upload them one by one, find them again years later (“oh, I have done this already!”), and show HR your experience with proof.</p></div>';
+  /* Returning users first: after deleting/re-adding the app or moving
+     phones, restore from a backup instead of recreating a profile. */
+  h+='<section class="card" aria-label="Import your backup" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem;background:var(--accent-soft)">'
+   +'<div style="display:flex;gap:.9rem;align-items:flex-start">'
+   +'<span class="tile" style="background:var(--surface)" aria-hidden="true">'+I.upload.replace('width="13" height="13"','width="20" height="20"')+'</span>'
+   +'<div style="flex:1;min-width:0"><h2 style="margin:0;font-size:1.125rem;font-weight:800">Already have '+esc(BRAND.name)+'?</h2>'
+   +'<p class="small" style="margin:.35rem 0 0">Deleted and re-added the app, or moving to a new phone? Import your backup file and your profile, certificates and files come straight back — <strong>no need to recreate your profile</strong>.</p></div></div>'
+   +'<label class="btn btn-accent" style="margin-top:1rem;width:100%;padding:.85rem 1.25rem;cursor:pointer'+(ui.importBusy?';opacity:.65;pointer-events:none':'')+'">'
+   +I.upload.replace('width="13" height="13"','width="17" height="17"')
+   +(ui.importBusy?' Reading your backup…':' Import my backup')
+   +'<input id="import-file" type="file" accept="application/json,.json" style="display:none"'+(ui.importBusy?' disabled':'')+'></label>'
+   +'<p class="tiny dim" style="margin:.6rem 0 0;text-align:center">Choose the .json backup you exported from '+esc(BRAND.name)+' — a full backup (with files) or an older details-only backup both work.</p>'
+   +(ui.importError?'<p role="alert" class="small" style="margin:.85rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.6rem .75rem;font-weight:700">'+esc(ui.importError)+'</p>':"")
+   +'</section>'
+   +'<div aria-hidden="true" style="display:flex;align-items:center;gap:.75rem;margin:1.5rem 0 0">'
+   +'<span style="flex:1;border-top:1px solid var(--border)"></span>'
+   +'<span class="tiny dim" style="font-weight:700">New to '+esc(BRAND.name)+'?</span>'
+   +'<span style="flex:1;border-top:1px solid var(--border)"></span></div>';
   if(uiOldCerts){
-    h+='<section class="card" aria-label="Existing entries found" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem">'
+    h+='<section class="card" aria-label="Existing entries found" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
      +'<h2 style="margin:0;font-size:1.125rem;font-weight:800">We found '+uiOldCerts.length+' entries from the prototype</h2>'
      +'<p class="small dim" style="margin:.5rem 0 0">Those were example certificates. Start fresh with an empty wallet (recommended), or keep them as self-uploaded entries you can edit or delete.</p>'
      +'<div style="margin-top:1rem;display:grid;gap:.6rem">'
@@ -620,7 +639,7 @@ function setupView(){
      +'<button type="button" class="btn btn-ghost" data-action="migrate-keep" style="width:100%">Keep the '+uiOldCerts.length+' existing entries</button>'
      +'</div></section>';
   }else{
-    h+='<form id="profile-form" class="card" style="margin-top:1.5rem;border-radius:1.75rem;padding:1.5rem">'
+    h+='<form id="profile-form" class="card" style="margin-top:1rem;border-radius:1.75rem;padding:1.5rem">'
      +'<h2 style="margin:0 0 1rem;font-size:1.125rem;font-weight:800">Create your profile</h2>'
      +'<div style="display:grid;gap:1rem">'+profileFields(state.profile,true)+'</div>'
      +(ui.profileError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.5rem .75rem;font-weight:700">'+esc(ui.profileError)+'</p>':"")
@@ -1392,7 +1411,7 @@ function confirmModal(){
    +'<h2 style="margin:0;font-size:1.25rem;font-weight:800">'+esc(c.title)+'</h2>'
    +'<p class="dim" style="margin:.5rem 0 0">'+esc(c.body)+'</p>'
    +'<div style="margin-top:1.25rem;display:flex;gap:.75rem">'
-   +'<button type="button" class="btn btn-ghost" data-action="confirm-cancel" style="flex:1">Keep it</button>'
+   +'<button type="button" class="btn btn-ghost" data-action="confirm-cancel" style="flex:1">'+esc(c.cancel||"Keep it")+'</button>'
    +'<button type="button" class="btn btn-danger" data-action="confirm-yes" style="flex:1">'+esc(c.cta)+'</button>'
    +'</div></div></div>';
 }
@@ -1523,7 +1542,7 @@ document.addEventListener("click",function(e){
       body:"Your profile, all certificates and all attached files on this device will be deleted, and you will start from the beginning. Export a backup first if you might want them back.",
       cta:"Erase everything"};
     render();}
-  else if(a==="confirm-cancel"){ui.confirm=null;ui.pendingImport=null;ui.pendingImportFiles=null;render();}
+  else if(a==="confirm-cancel"){ui.confirm=null;ui.pendingImport=null;ui.pendingImportFiles=null;ui.importBusy=false;render();}
   else if(a==="confirm-yes"){
     var cf=ui.confirm; ui.confirm=null;
     if(cf.kind==="remove"){
@@ -1543,6 +1562,7 @@ document.addEventListener("click",function(e){
     }else if(cf.kind==="import"&&ui.pendingImport){
       var imp=ui.pendingImport, impFiles=ui.pendingImportFiles||{};
       ui.pendingImport=null; ui.pendingImportFiles=null;
+      ui.importError=""; ui.importBusy=false; uiOldCerts=null; isDemo=false;
       realState=imp; state=realState; ui.view="passport"; ui.selectedId=null;
       save();
       var ids=Object.keys(impFiles);
@@ -1555,8 +1575,8 @@ document.addEventListener("click",function(e){
         });
         return chain;
       }).then(function(){
-        notice(ids.length?("Backup imported, with "+ids.length+" certificate file"+(ids.length===1?"":"s")+" restored.")
-                          :"Backup imported. It had no certificate files in it — re-attach them from your originals.");
+        notice(ids.length?("Welcome back — your profile and "+imp.certs.length+" certificate"+(imp.certs.length===1?"":"s")+" are restored, with "+ids.length+" certificate file"+(ids.length===1?"":"s")+" back on this device.")
+                          :"Welcome back — your profile and certificate details are restored. This backup had no certificate files in it, so re-attach them from your originals.");
         render();
       }).catch(function(){
         notice("Backup details imported, but the certificate files could not be stored on this device — storage may be full.");
@@ -1669,9 +1689,14 @@ document.addEventListener("change",function(e){
     reader.readAsDataURL(file);}
   else if(t.id==="import-file"&&t.files&&t.files[0]){
     var impFile=t.files[0];
+    var freshImport=!realState.profile.setupDone;
+    ui.importError=""; ui.importBusy=true; render();
     impFile.text().then(function(text){
       var data=JSON.parse(text);
-      if(!data||!data.profile||!Array.isArray(data.certs))throw new Error("bad backup");
+      if(!data||typeof data!=="object"||!data.profile||typeof data.profile!=="object"
+         ||!Array.isArray(data.certs)||typeof data.profile.displayName!=="string"
+         ||!data.profile.displayName.trim())
+        throw new Error("bad backup");
       var restored=blankState();
       restored.profile=Object.assign(blankState().profile,data.profile);
       restored.profile.setupDone=true;
@@ -1691,18 +1716,33 @@ document.addEventListener("change",function(e){
         else{c.fileName="";c.fileSize=0;}
         if(c.tier==="issuer")c.tier="document";
         return c;});
-      restored.overrides=data.overrides||{};
-      restored.nextId=data.nextId||(restored.certs.length+1);
+      restored.overrides=(data.overrides&&typeof data.overrides==="object")?data.overrides:{};
+      var maxId=restored.certs.reduce(function(m,c){return Math.max(m,c.id);},0);
+      restored.nextId=Math.max(Number(data.nextId)||0,maxId+1);
+      restored.installDismissed=!!data.installDismissed;
       ui.pendingImport=restored;
       ui.pendingImportFiles=cleanFiles;
+      ui.importBusy=false;
       var fileCount=Object.keys(cleanFiles).length;
-      ui.confirm={kind:"import",title:"Import this backup?",
-        body:"It will replace your current profile and "+state.certs.length+" certificate(s) with the backup's "+restored.certs.length+" certificate(s)"+
-          (fileCount?", including "+fileCount+" certificate file(s) restored onto this device.":". This backup has no certificate files in it, so files will need re-attaching from your originals."),
-        cta:"Import & replace"};
+      var certWord=restored.certs.length+" certificate"+(restored.certs.length===1?"":"s");
+      var fileNote=fileCount
+        ?", including "+fileCount+" certificate file"+(fileCount===1?"":"s")+" restored onto this device."
+        :". This is a details-only backup with no certificate files in it, so files will need re-attaching from your originals.";
+      ui.confirm=freshImport
+        ?{kind:"import",title:"Restore this backup?",
+          body:"This backup belongs to "+String(restored.profile.displayName).trim()+" and contains "+certWord+fileNote+
+            " You'll go straight into your wallet — no need to recreate your profile.",
+          cta:"Restore my "+BRAND.name,cancel:"Cancel"}
+        :{kind:"import",title:"Import this backup?",
+          body:"It will replace your current profile and "+realState.certs.length+" certificate(s) with the backup's "+certWord+fileNote,
+          cta:"Import & replace",cancel:"Cancel"};
       render();
     }).catch(function(){
-      notice("That file does not look like a Certport backup.");render();});}
+      ui.importBusy=false; ui.pendingImport=null; ui.pendingImportFiles=null;
+      var msg="That file doesn't look like a Certport backup, so nothing was changed. Choose the .json file you exported from Certport — a full backup (with files) or an older details-only backup — and try again.";
+      if(freshImport){ui.importError=msg; notice("");}
+      else notice(msg);
+      render();});}
 });
 document.addEventListener("submit",function(e){
   if(e.target.id==="inspect-form"){
