@@ -8,7 +8,7 @@
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f3f2ee",
-  "theme_color": "#07332e",
+  "theme_color": "#0b3d91",
   "categories": [
     "health",
     "productivity",
@@ -19,7 +19,7 @@
       "src": "icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }
