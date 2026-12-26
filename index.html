@@ -193,7 +193,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    files in IndexedDB). Nothing is uploaded to a server. The demo data is
    kept completely separate and is never saved into your real wallet. */
 var BRAND = { name: "Certport", tagline: "Your allied-health certificate passport" };
-var APP_VERSION = "v3.1";
+var APP_VERSION = "v3.2";
 var STORE_KEY = "certport-real-v1";
 var OLD_KEYS = ["certport-prototype-v1","credport-prototype-v1","credio-prototype-v1","certpass-prototype-v1"];
 var MAX_FILE = 15 * 1024 * 1024;
@@ -667,6 +667,8 @@ function setupView(){
    +'<span style="display:inline-flex;align-items:center;justify-content:center;width:3.5rem;height:3.5rem;border-radius:1.1rem;background:var(--accent-deep);color:#f0d48a">'+I.shield+'</span>'
    +'<h1 style="margin:.9rem 0 0;font-size:1.875rem;font-weight:800">Welcome to '+esc(BRAND.name)+'</h1>'
    +'<p class="dim" style="margin:.4rem auto 0;max-width:26rem">Keep every certificate safe in one place — upload them one by one, find them again years later (“oh, I have done this already!”), and show HR your experience with proof.</p></div>';
+  if(ui.notice&&(auth.user||auth.status==="unavailable"))
+    h+='<p role="status" class="small" style="margin:1rem 0 0;border-radius:1rem;background:var(--accent-soft);color:var(--accent);padding:.75rem 1rem;font-weight:700">'+esc(ui.notice)+'</p>';
   h+=setupAccountHtml();
   /* Returning users: after deleting/re-adding the app or moving phones,
      restore from a backup instead of recreating a profile. */
@@ -1493,8 +1495,8 @@ var SUPABASE_URL="https://abhtackxfgagilopuquo.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY="sb_publishable_p75gHH5XCWu4dsmGhuahOw_fZujskxc";
 var SITE_URL="https://ivanngai627.github.io/Certport/";
 /* Email links must land back inside Certport, never on a dead-end page:
-   the hash marker tells the app to show the "Email verified" / reset
-   return screen with a big Back to app button (see parseAuthReturn).
+   the hash marker tells the app an email link brought the user back,
+   so it can continue straight into the app (see parseAuthReturn).
    These exact URLs must stay in Supabase Auth -> URL Configuration ->
    Redirect URLs allow-list. */
 var EMAIL_CONFIRMED_URL="https://ivanngai627.github.io/Certport/#email-confirmed";
@@ -1908,7 +1910,7 @@ function authErrorText(err){
   var m=String((err&&err.message)||err||"");
   if(/invalid login credentials/i.test(m))return "That email and password do not match an account. Check both, or create an account below.";
   if(/email not confirmed/i.test(m)){ui.needConfirmResend=true;
-    return "Your email is not confirmed yet. Open the confirmation email we sent and tap the link — it brings you back to Certport — then tap Back to app and log in.";}
+    return "Your email is not confirmed yet. Open the confirmation email we sent and tap the link — it brings you back to Certport — then log in.";}
   if(/already registered|already exists/i.test(m))return "An account with that email already exists — log in instead, or use Forgot password.";
   if(/password should be at least/i.test(m))return "Choose a password of at least 6 characters.";
   if(/rate limit|too many/i.test(m))return "Too many tries just now — wait a minute and try again.";
@@ -1919,8 +1921,9 @@ function authErrorText(err){
 /* ---- email-link return flow ----
    Confirmation / reset emails open in whatever browser the mail app
    chooses (often a Safari tab, not the installed PWA), so landing here
-   must never be a dead end: detect the return, show a clear success
-   screen, and give one big button back into the app. Supabase appends
+   must never be a dead end: detect the return and continue straight
+   into the app (wallet if signed in, otherwise log-in with a notice).
+   Supabase appends
    its tokens to the redirect hash (e.g.
    #email-confirmed&access_token=...&type=signup), so match the marker
    anywhere in the hash, not only as the whole hash. */
@@ -1956,7 +1959,7 @@ function parseAuthReturn(hash){
 }
 /* Strip the auth hash (and any one-time ?code=) from the address bar.
    Only called once Supabase has had its chance to read the session out
-   of the URL, or when the user taps Back to app. */
+   of the URL. */
 function cleanAuthReturnHash(){
   try{
     if(!window.history||!window.history.replaceState)return;
@@ -1967,94 +1970,50 @@ function cleanAuthReturnHash(){
     window.history.replaceState(null,"",window.location.pathname+search);
   }catch(e){}
 }
-/* The one way out of every auth screen: back into the app.
-   Wallet if a profile exists on this device, profile creation if signed
-   in without one, log-in if an email link verified the account in a
-   browser with no local profile, device-only start from the setup form. */
-function goBackToApp(source){
+/* No landing screen and no button to tap (the previous back buttons
+   were removed in v3.2 at Ivan's request; revisit at public
+   launch): once the session check resolves, an email-link return
+   continues straight into the app — wallet if signed in or a profile
+   exists on this device, otherwise log-in with a verified notice.
+   A live password-recovery session opens the set-new-password modal
+   over the app instead. */
+function continueFromAuthReturn(){
   var ret=ui.authReturn;
-  ui.authReturn=null;ui.recovery=false;ui.authError="";
+  if(!ret)return;
+  ui.authReturn=null;ui.authError="";
   cleanAuthReturnHash();
   if(isDemo){isDemo=false;state=realState;}
-  if(state.profile.setupDone){
+  if(ret.kind==="recovery"&&auth.user){
+    ui.recovery=true;ui.view="passport";render();window.scrollTo(0,0);return;
+  }
+  ui.recovery=false;
+  var errText=ret.message?String(ret.message).replace(/\s+$/,"")
+    :"That email link did not work \u2014 it may have expired or already been used";
+  if(!/[.!?]$/.test(errText))errText+=".";
+  if(auth.user){
     ui.view="passport";
-    if(ret&&ret.kind==="confirmed"&&auth.user)
-      notice("Email verified — welcome to "+BRAND.name+". You are signed in and syncing.");
-    else if(ret&&ret.kind==="confirmed")
-      notice("Email verified — log in from the Profile tab to sync your account.");
-    else if(ret&&ret.kind==="error")
-      notice("That email link did not work — log in below, or request a fresh link from Profile.");
-  }else if(auth.user){
-    ui.view="passport"; /* setup screen: signed in, create/import profile */
-  }else if(ret){
-    ui.setupMode="login";ui.authMode="login";ui.view="passport";
-    ui.authMsg=ret.kind==="recovery"
-      ?"Log in with your new password to open your "+BRAND.name+"."
-      :ret.kind==="error"
-        ?"That email link did not work — it may have expired. Log in here, or use Forgot password / resend confirmation to get a fresh link."
-        :"Email verified — log in here to open your "+BRAND.name+".";
-  }else if(source==="auth-form"){
-    ui.setupMode="local";ui.view="passport";
+    notice(ret.kind==="confirmed"
+      ?"Email verified \u2014 welcome to "+BRAND.name+". You are signed in and syncing."
+      :errText+" You are signed in, so you can keep going here.");
+  }else if(state.profile.setupDone){
+    ui.view="passport";
+    notice(ret.kind==="confirmed"
+      ?"Email verified \u2014 log in from the Profile tab to sync your account."
+      :ret.kind==="recovery"
+        ?"That password reset link did not sign you in \u2014 it may have expired. Log in from the Profile tab, or request a fresh reset link there."
+        :errText+" Log in from the Profile tab, or request a fresh link there.");
   }else{
-    ui.setupMode="login";ui.view="passport";
+    ui.setupMode="login";ui.authMode="login";ui.view="passport";
+    ui.authMsg=ret.kind==="confirmed"
+      ?"Email verified \u2014 log in here to open your "+BRAND.name+"."
+      :ret.kind==="recovery"
+        ?"That password reset link did not sign you in \u2014 it may have expired. Log in here, or use Forgot password to get a fresh link."
+        :errText+" Log in here, or use Forgot password / resend confirmation to get a fresh link.";
+    /* Accounts unavailable: the log-in form is not shown, so surface
+       the same notice as a banner on the setup screen instead. */
+    if(auth.status==="unavailable")notice(ui.authMsg);
   }
   render();window.scrollTo(0,0);
-  if(source==="auth-form"&&!state.profile.setupDone&&!auth.user){
-    var f=document.getElementById("profile-form");
-    if(f&&f.scrollIntoView)f.scrollIntoView({behavior:"smooth",block:"start"});
-  }
-}
-function authReturnView(){
-  var ret=ui.authReturn||{kind:"confirmed"};
-  var isRecovery=ret.kind==="recovery",isError=ret.kind==="error";
-  var heading=isError?"That email link didn't work"
-    :isRecovery?"Welcome back to "+BRAND.name
-    :"Email verified — welcome to "+BRAND.name;
-  var body;
-  if(isError){
-    body=(ret.message?esc(ret.message)+" ":"")
-      +"The link may have expired or already been used. You are not stuck: go back to the app and log in, or request a fresh confirmation or password reset email from there.";
-  }else if(isRecovery){
-    body=auth.user
-      ?"Your reset link worked and you are signed in"+(auth.user.email?" as <strong>"+esc(auth.user.email)+"</strong>":"")
-        +". Set a new password below, then you are straight back in your wallet."
-      :auth.status==="checking"
-        ?"Your reset link brought you back to "+BRAND.name+". Finishing sign-in…"
-        :"Your reset link brought you back to "+BRAND.name+", but it did not sign you in — it may have expired. Go back to the app, log in, or use Forgot password to get a fresh link.";
-  }else{
-    body=auth.user
-      ?"You are verified and signed in"+(auth.user.email?" as <strong>"+esc(auth.user.email)+"</strong>":"")
-        +". Your profile, certificates and files now sync to your account — tap below to open your wallet."
-      :auth.status==="checking"
-        ?"Your email is verified. Finishing sign-in…"
-        :"Your email is verified. Tap below to open "+BRAND.name+" and log in — then your profile, certificates and files sync across devices.";
-  }
-  var h='<div class="view" style="max-width:34rem;margin:0 auto;padding-top:2rem">';
-  h+='<section class="card" aria-label="'+esc(heading)+'" style="border-radius:1.75rem;padding:2rem 1.5rem;text-align:center">'
-   +'<span style="display:inline-flex;align-items:center;justify-content:center;width:4rem;height:4rem;border-radius:999px;'
-   +(isError?'background:var(--red-bg);color:var(--red)':'background:var(--green-bg);color:var(--green)')+'">'
-   +(isError?I.alert:I.check).replace('width="16" height="16"','width="30" height="30"')+'</span>'
-   +'<h1 style="margin:1.1rem 0 0;font-size:1.625rem;font-weight:800;line-height:1.2">'+esc(heading)+'</h1>'
-   +'<p class="dim" style="margin:.75rem auto 0;max-width:26rem;line-height:1.55">'+body+'</p>';
-  if(!isStandalone&&!isError){
-    h+='<div class="hr-note small" style="margin:1.25rem 0 0;text-align:left;line-height:1.55">'
-     +'<strong>Opened this in a browser tab?</strong> If you installed '+esc(BRAND.name)
-     +' on your home screen, you can close this tab and open the '+esc(BRAND.name)
-     +' app icon instead — you are verified'+(isRecovery?"":" and ready")
-     +', just log in in the app if it asks. Or keep going right here:</div>';
-  }
-  if(isRecovery&&(auth.user||auth.status==="checking")){
-    h+='<button type="button" class="btn btn-accent" data-action="auth-return-reset" '
-     +'style="margin-top:1.5rem;width:100%;padding:1rem 1.25rem;font-size:1.0625rem">Set a new password</button>'
-     +'<button type="button" class="btn btn-ghost" data-action="back-to-app" data-source="auth-return" '
-     +'style="margin-top:.75rem;width:100%;padding:.9rem 1.25rem;font-size:1rem">← Back to app — Open '+esc(BRAND.name)+'</button>';
-  }else{
-    h+='<button type="button" class="btn btn-accent" data-action="back-to-app" data-source="auth-return" '
-     +'style="margin-top:1.5rem;width:100%;padding:1rem 1.25rem;font-size:1.0625rem">← Back to app — Open '+esc(BRAND.name)+'</button>';
-  }
-  h+='</section>'
-   +'<p class="tiny dim" style="text-align:center;margin:1rem 0 0">'+esc(BRAND.name)+' '+APP_VERSION+'</p></div>';
-  return h;
 }
 function setAuthMode(ctx,mode){
   if(ctx==="setup")ui.setupMode=mode;else ui.authMode=mode;
@@ -2069,7 +2028,7 @@ function handleAuthSubmit(ctx,mode,email,password){
   if(mode==="forgot"){
     p=auth.client.auth.resetPasswordForEmail(email,{redirectTo:PASSWORD_RESET_URL}).then(function(res){
       if(res.error)throw res.error;
-      ui.authMsg="If an account exists for "+email+", a password reset link is on its way. Open it and it brings you back to Certport to set a new password — then tap Back to app.";
+      ui.authMsg="If an account exists for "+email+", a password reset link is on its way. Open it and it brings you back to Certport to set a new password.";
       return true;});
   }else if(mode==="signup"){
     if(!password||password.length<6){ui.authBusy=false;ui.authError="Choose a password of at least 6 characters.";render();return Promise.resolve(false);}
@@ -2080,7 +2039,7 @@ function handleAuthSubmit(ctx,mode,email,password){
         auth.announceNext=true;
         return handleSignedIn(res.data.user);
       }
-      ui.authMsg="Account created — check your email and tap the confirmation link. It brings you back to Certport with an \u201cEmail verified\u201d screen; tap Back to app there, then log in if asked. (Check spam/junk if it does not arrive in a few minutes.)";
+      ui.authMsg="Account created — check your email and tap the confirmation link. It brings you back to Certport and straight into the app; log in if asked. (Check spam/junk if it does not arrive in a few minutes.)";
       ui.needConfirmResend=true;
       if(ctx==="setup")ui.setupMode="login";else ui.authMode="login";
       return true;});
@@ -2112,9 +2071,7 @@ function authFormHtml(ctx,mode){
     :(ui.needConfirmResend&&mode==="login")?"Check your email":"Log in";
   var cta=mode==="signup"?"Create account":mode==="forgot"?"Email me a reset link":"Log in";
   var h='<form id="auth-form-'+ctx+'" data-ctx="'+ctx+'" data-mode="'+mode+'" style="display:grid;gap:1rem">'
-   +'<div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem">'
-   +'<button type="button" class="btn btn-ghost" data-action="back-to-app" data-source="auth-form" style="padding:.45rem .95rem">← Back to app</button>'
-   +'<span class="disp" style="font-weight:800">'+title+'</span></div>'
+   +'<span class="disp" style="font-weight:800">'+title+'</span>'
    +'<div class="field"><label for="'+pfx+'-auth-email">Email</label>'
    +'<input id="'+pfx+'-auth-email" type="email" inputmode="email" autocomplete="email" '
    +'autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="you@example.com" value="'+esc(ui.authEmail)+'"></div>';
@@ -2212,7 +2169,6 @@ function recoveryModalHtml(){
    +(ui.authError?'<p role="alert" class="small" style="margin:1rem 0 0;border-radius:.75rem;background:var(--red-bg);color:var(--red);padding:.6rem .75rem;font-weight:700">'+esc(ui.authError)+'</p>':"")
    +'<button type="submit" class="btn btn-accent" style="margin-top:1.25rem;width:100%;padding:.85rem 1.25rem"'+(ui.authBusy?" disabled":"")+'>'
    +(ui.authBusy?"Please wait…":"Save new password")+'</button>'
-   +'<button type="button" class="btn btn-ghost" data-action="recovery-cancel" style="margin-top:.75rem;width:100%;padding:.8rem 1.25rem">← Back to app</button>'
    +'</form></div>';
 }
 function initAuth(){
@@ -2226,15 +2182,21 @@ function initAuth(){
     auth.client=supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
       auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   }catch(e){
-    auth.client=null;auth.status="unavailable";return;
+    auth.client=null;auth.status="unavailable";continueFromAuthReturn();return;
   }
   auth.client.auth.onAuthStateChange(function(event,session){
     if(event==="PASSWORD_RECOVERY"){
-      ui.authReturn={kind:"recovery",hasToken:true};
-      ui.recovery=true;ui.authError="";
-      if(session&&session.user){auth.user=session.user;auth.status="signed-in";}
-      cleanAuthReturnHash();
-      render();return;
+      /* Only open the set-new-password modal with a live session;
+         without one, the pending auth return continues to log-in
+         with an expired-link notice when getSession resolves. */
+      if(session&&session.user){
+        auth.user=session.user;auth.status="signed-in";
+        ui.authReturn={kind:"recovery",hasToken:true};
+        ui.recovery=true;ui.authError="";
+        cleanAuthReturnHash();
+        render();
+      }
+      return;
     }
     if(event==="SIGNED_OUT"){
       auth.user=null;auth.status="signed-out";auth.loadedFor=null;setSync("idle");
@@ -2253,18 +2215,16 @@ function initAuth(){
        so the token hash can come out of the address bar. */
     if(ui.authReturn)cleanAuthReturnHash();
     if(session&&session.user){handleSignedIn(session.user);}
-    else{auth.status="signed-out";render();}
+    else{auth.status="signed-out";}
+    continueFromAuthReturn();render();
   }).catch(function(){
-    if(ui.authReturn)cleanAuthReturnHash();
-    auth.status="signed-out";render();});
+    auth.status="signed-out";continueFromAuthReturn();render();});
 }
 
 /* ---- render ---- */
 function render(keepFocus){
   var app=document.getElementById("app");
-  if(!isDemo && ui.authReturn){
-    app.innerHTML=authReturnView();
-  }else if(!isDemo && !state.profile.setupDone && !ui.inspected){
+  if(!isDemo && !state.profile.setupDone && !ui.inspected){
     app.innerHTML=setupView();
   }else{
     var body = ui.view==="checklists" ? checklistsView()
@@ -2493,7 +2453,7 @@ document.addEventListener("click",function(e){
     if(auth.client&&ui.authEmail){
       auth.client.auth.resend({type:"signup",email:ui.authEmail,options:{emailRedirectTo:EMAIL_CONFIRMED_URL}}).then(function(res){
         ui.authMsg=res.error?"That resend did not go through — wait a minute and try again."
-          :"Confirmation email resent to "+ui.authEmail+" — open it and tap the link; it brings you back to Certport, then tap Back to app and log in.";
+          :"Confirmation email resent to "+ui.authEmail+" — open it and tap the link; it brings you back to Certport and straight into the app, then log in if asked.";
         ui.authError="";render();}).catch(function(){ui.authError="No connection just now — try again in a moment.";render();});
     }else{ui.authError="Add your email above first, then tap resend.";render();}}
   else if(a==="auth-reset-email"){
@@ -2515,9 +2475,6 @@ document.addEventListener("click",function(e){
   else if(a==="local-dismiss"){
     ui.localOnly=null;
     notice("Kept safe on this device. Add them to your account any time from Profile → Your account.");render();}
-  else if(a==="back-to-app"){goBackToApp(el.getAttribute("data-source")||"auth-form");}
-  else if(a==="auth-return-reset"){ui.recovery=true;ui.authError="";render();}
-  else if(a==="recovery-cancel"){goBackToApp(ui.authReturn?"auth-return":"auth-form");}
   else if(a==="dismiss-install"){state.installDismissed=true;save();render();}
   else if(a==="apply-update"){applyUpdate();}
   else if(a==="dismiss-update"){updateDismissed=true;hideUpdatePrompt();}
